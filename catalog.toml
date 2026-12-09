@@ -1,0 +1,12 @@
+[[plugin]]
+id = "alepspizzetti/pontomais"
+name = "Pontomais"
+version = "0.1.0"
+author = "alepspizzetti"
+license = "MIT"
+icon = "clock"
+description = "Mostra na barra o tempo que falta para fechar a jornada de hoje no Pontomais."
+deprecated = false
+plugin_api = 60
+tags = ["pontomais", "ponto", "jornada", "work"]
+dependencies = ["python3", "libsecret"]

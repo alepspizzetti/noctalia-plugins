@@ -1,0 +1,43 @@
+id = "alepspizzetti/pontomais"
+name = "Pontomais"
+version = "0.1.0"
+plugin_api = 60
+author = "alepspizzetti"
+license = "MIT"
+icon = "clock"
+description = "Mostra na barra o tempo que falta para fechar a jornada de hoje no Pontomais."
+tags = ["pontomais", "ponto", "jornada", "work"]
+dependencies = ["python3", "libsecret"]
+
+[[widget]]
+id = "pontomais"
+entry = "widget.luau"
+
+  [[widget.setting]]
+  key = "jornada"
+  type = "string"
+  label_key = "settings.jornada.label"
+  description_key = "settings.jornada.description"
+  default = "8:48"
+
+  [[widget.setting]]
+  key = "intervalo"
+  type = "int"
+  label_key = "settings.intervalo.label"
+  description_key = "settings.intervalo.description"
+  default = 60
+  min = 15
+  max = 600
+  step = 15
+
+[[panel]]
+id = "credenciais"
+entry = "panel.luau"
+width = 360
+height = "content"
+max_height = 460
+placement = "floating"
+position = "auto"
+open_near_click = true
+keyboard_focus = "exclusive"
+dismiss_on_outside_click = false

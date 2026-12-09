@@ -1,0 +1,59 @@
+{
+  "settings": {
+    "intervalo": {
+      "description": "How often the bar refreshes, in seconds. The Pontomais API is queried every 5 minutes or on click.",
+      "label": "Refresh interval (seconds)"
+    },
+    "jornada": {
+      "description": "Daily workload in H:MM format, for example 8:48.",
+      "label": "Workload"
+    }
+  },
+  "estado": {
+    "sem_batidas": "No punches today",
+    "trabalhando": "Working",
+    "fora": "Clocked out",
+    "excedente": "Past workload",
+    "encerrada": "Workday complete",
+    "erro": "Error",
+    "sem_credenciais": "Credentials not set"
+  },
+  "tooltip": {
+    "situacao": "Status",
+    "batidas": "Punches",
+    "nenhuma": "none",
+    "trabalhado": "Worked",
+    "restante": "Remaining",
+    "excedente": "Overtime",
+    "saida": "Expected exit",
+    "jornada": "Workload",
+    "erro": "Error",
+    "configurar": "Setup",
+    "configurar_dica": "Right-click to set your CPF and password"
+  },
+  "erro": {
+    "desconhecido": "Unknown error.",
+    "execucao": "Could not run pontomais.py.",
+    "python": "Could not start python3."
+  },
+  "painel": {
+    "titulo": "Pontomais credentials",
+    "cpf": "CPF",
+    "senha": "Password",
+    "cadastrado": "Saved",
+    "nao_cadastrado": "Not saved",
+    "trocar": "Type to replace",
+    "salvar": "Save",
+    "apagar": "Delete",
+    "fechar": "Close",
+    "verificando": "Checking...",
+    "falha": "Failed: {erro}",
+    "incompleto": "The CPF or the password is still missing.",
+    "login_ok": {
+      "one": "Login ok. {count} punch today.",
+      "other": "Login ok. {count} punches today."
+    },
+    "falha_execucao": "Could not run pontomais.py.",
+    "apagado": "Credentials deleted."
+  }
+}

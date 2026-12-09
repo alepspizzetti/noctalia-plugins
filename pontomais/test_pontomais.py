@@ -1,0 +1,313 @@
+import os
+import stat
+import tempfile
+import unittest
+from datetime import date, datetime
+from unittest import mock
+
+import pontomais
+
+DIA = date(2026, 12, 9)
+JORNADA = pontomais.parse_duracao("8:48")
+
+
+def momento(horario):
+    return pontomais.parse_horario(horario, DIA)
+
+
+def resultado(batidas, agora):
+    return pontomais.calcular([momento(b) for b in batidas], momento(agora), JORNADA)
+
+
+class CalculoTest(unittest.TestCase):
+    def test_nenhuma_batida(self):
+        r = resultado([], "09:00")
+        self.assertEqual(r["estado"], "sem_batidas")
+        self.assertEqual(r["barra"], "--")
+        self.assertEqual(r["trabalhado"], "0h00")
+        self.assertIsNone(r["saida_prevista"])
+        self.assertEqual(r["jornada"], "8h48")
+
+    def test_antes_do_almoco(self):
+        r = resultado(["08:00"], "10:00")
+        self.assertEqual(r["estado"], "trabalhando")
+        self.assertEqual(r["trabalhado"], "2h00")
+        self.assertEqual(r["restante"], "6h48")
+        self.assertEqual(r["barra"], "6h48")
+        self.assertEqual(r["saida_prevista"], "16:48")
+
+    def test_durante_o_almoco(self):
+        r = resultado(["08:00", "12:00"], "12:30")
+        self.assertEqual(r["estado"], "fora")
+        self.assertEqual(r["trabalhado"], "4h00")
+        self.assertEqual(r["restante"], "4h48")
+        self.assertEqual(r["saida_prevista"], "17:18")
+
+    def test_depois_do_almoco(self):
+        r = resultado(["08:00", "12:00", "13:30"], "15:16")
+        self.assertEqual(r["estado"], "trabalhando")
+        self.assertEqual(r["trabalhado"], "5h46")
+        self.assertEqual(r["restante"], "3h02")
+        self.assertEqual(r["barra"], "3h02")
+        self.assertEqual(r["saida_prevista"], "18:18")
+
+    def test_excedente_com_relogio_em_andamento(self):
+        r = resultado(["08:00", "12:00", "13:00"], "18:00")
+        self.assertEqual(r["estado"], "excedente")
+        self.assertEqual(r["trabalhado"], "9h00")
+        self.assertEqual(r["excedente"], "0h12")
+        self.assertEqual(r["barra"], "+0h12")
+        self.assertIsNone(r["restante"])
+        self.assertIsNone(r["saida_prevista"])
+
+    def test_jornada_encerrada_com_excedente(self):
+        r = resultado(["08:00", "12:00", "13:00", "18:00"], "19:30")
+        self.assertEqual(r["estado"], "encerrada")
+        self.assertEqual(r["barra"], "+0h12")
+        self.assertEqual(r["trabalhado"], "9h00")
+
+    def test_jornada_encerrada_exata(self):
+        r = resultado(["08:00", "12:00", "13:00", "17:48"], "20:00")
+        self.assertEqual(r["estado"], "encerrada")
+        self.assertEqual(r["barra"], "+0h00")
+
+    def test_saida_adiantada_continua_fora(self):
+        r = resultado(["08:00", "12:00"], "20:00")
+        self.assertEqual(r["estado"], "fora")
+        self.assertEqual(r["restante"], "4h48")
+
+    def test_batidas_fora_de_ordem(self):
+        r = resultado(["12:00", "08:00"], "12:30")
+        self.assertEqual(r["batidas"], ["08:00", "12:00"])
+        self.assertEqual(r["trabalhado"], "4h00")
+
+    def test_segundos_do_relogio_sao_ignorados(self):
+        agora = datetime(2026, 12, 9, 10, 0, 59)
+        r = pontomais.calcular([momento("08:00")], agora, JORNADA)
+        self.assertEqual(r["trabalhado"], "2h00")
+
+    def test_jornada_configurada_muda_o_calculo(self):
+        r = pontomais.calcular([momento("08:00")], momento("10:00"), pontomais.parse_duracao("6:00"))
+        self.assertEqual(r["restante"], "4h00")
+        self.assertEqual(r["jornada"], "6h00")
+
+
+class DuracaoTest(unittest.TestCase):
+    def test_formatos_aceitos(self):
+        for texto in ("8:48", "08:48", "8h48", "8h48m", " 8 : 48 "):
+            self.assertEqual(pontomais.parse_duracao(texto), 528, texto)
+        self.assertEqual(pontomais.parse_duracao("6"), 360)
+
+    def test_formatos_invalidos(self):
+        for texto in ("", "abc", "8:75", "8:4:1", None):
+            with self.assertRaises(pontomais.ErroPontomais):
+                pontomais.parse_duracao(texto)
+
+    def test_formatar(self):
+        self.assertEqual(pontomais.formatar_duracao(134), "2h14")
+        self.assertEqual(pontomais.formatar_duracao(12), "0h12")
+        self.assertEqual(pontomais.formatar_duracao(-12), "0h12")
+
+
+class ExtracaoTest(unittest.TestCase):
+    def test_extrai_horarios_do_dia(self):
+        resposta = {
+            "work_days": [
+                {
+                    "time_cards": [
+                        {"date": "09/12/2026", "time": "12:00"},
+                        {"date": "2026-12-09", "time": "08:00"},
+                        {"date": "08/12/2026", "time": "17:00"},
+                        {"date": "09/12/2026", "time": None},
+                    ]
+                }
+            ]
+        }
+        self.assertEqual(pontomais.extrair_batidas(resposta, DIA), ["08:00", "12:00"])
+
+    def test_resposta_vazia(self):
+        self.assertEqual(pontomais.extrair_batidas({}, DIA), [])
+        self.assertEqual(pontomais.extrair_batidas({"work_days": [{"time_cards": None}]}, DIA), [])
+
+
+class CacheTest(unittest.TestCase):
+    def setUp(self):
+        self.pasta = tempfile.TemporaryDirectory()
+        ambiente = mock.patch.dict(os.environ, {"XDG_CACHE_HOME": self.pasta.name})
+        ambiente.start()
+        self.addCleanup(ambiente.stop)
+        self.addCleanup(self.pasta.cleanup)
+        self.agora = datetime(2026, 12, 9, 10, 0)
+
+    def test_cache_salvo_com_permissao_restrita(self):
+        pontomais.salvar_cache({"dia": "2026-12-09", "batidas": ["08:00"]})
+        modo = stat.S_IMODE(os.stat(pontomais.arquivo_cache()).st_mode)
+        self.assertEqual(modo, 0o600)
+        self.assertEqual(pontomais.carregar_cache()["batidas"], ["08:00"])
+
+    def test_usa_cache_dentro_do_ttl_sem_rede(self):
+        pontomais.salvar_cache({"dia": "2026-12-09", "batidas": ["08:00"], "buscado_em": self.agora.timestamp() - 60})
+        with mock.patch.object(pontomais, "obter_batidas", side_effect=AssertionError("não deveria ir à rede")):
+            r = pontomais.executar("8:48", 300, False, self.agora)
+        self.assertEqual(r["estado"], "trabalhando")
+        self.assertEqual(r["restante"], "6h48")
+
+    def test_busca_de_novo_quando_cache_expira(self):
+        pontomais.salvar_cache({"dia": "2026-12-09", "batidas": ["08:00"], "buscado_em": self.agora.timestamp() - 400})
+        with mock.patch.object(pontomais, "obter_batidas", return_value=["08:00", "09:30"]) as busca:
+            r = pontomais.executar("8:48", 300, False, self.agora)
+        busca.assert_called_once()
+        self.assertEqual(r["estado"], "fora")
+
+    def test_atualizar_ignora_cache(self):
+        pontomais.salvar_cache({"dia": "2026-12-09", "batidas": ["08:00"], "buscado_em": self.agora.timestamp()})
+        with mock.patch.object(pontomais, "obter_batidas", return_value=["08:00", "09:30"]) as busca:
+            pontomais.executar("8:48", 300, True, self.agora)
+        busca.assert_called_once()
+
+    def test_cache_de_outro_dia_e_ignorado(self):
+        pontomais.salvar_cache({"dia": "2026-12-08", "batidas": ["08:00"], "buscado_em": self.agora.timestamp()})
+        with mock.patch.object(pontomais, "obter_batidas", return_value=[]) as busca:
+            r = pontomais.executar("8:48", 300, False, self.agora)
+        busca.assert_called_once()
+        self.assertEqual(r["estado"], "sem_batidas")
+
+    def test_falha_de_login_nao_repete_dentro_do_ttl(self):
+        with mock.patch.object(pontomais, "obter_batidas", side_effect=pontomais.ErroLogin("recusado")) as busca:
+            with self.assertRaises(pontomais.ErroLogin):
+                pontomais.executar("8:48", 300, False, self.agora)
+            with self.assertRaises(pontomais.ErroLogin):
+                pontomais.executar("8:48", 300, False, self.agora)
+        busca.assert_called_once()
+
+    def test_falha_de_rede_tenta_de_novo(self):
+        with mock.patch.object(pontomais, "obter_batidas", side_effect=pontomais.ErroRede("sem rede")) as busca:
+            for _ in range(2):
+                with self.assertRaises(pontomais.ErroRede):
+                    pontomais.executar("8:48", 300, False, self.agora)
+        self.assertEqual(busca.call_count, 2)
+
+    def test_erro_vira_json_de_erro_sem_segredos(self):
+        with mock.patch.object(pontomais, "executar", side_effect=pontomais.ErroRede("Sem conexão com o Pontomais.")):
+            r = pontomais.executar_seguro("8:48", 300, False)
+        self.assertEqual(r, {"estado": "erro", "barra": "!", "erro": "Sem conexão com o Pontomais."})
+
+    def test_excecao_inesperada_nao_vaza_detalhes(self):
+        with mock.patch.object(pontomais, "executar", side_effect=KeyError("senha-secreta")):
+            r = pontomais.executar_seguro("8:48", 300, False)
+        self.assertEqual(r["estado"], "erro")
+        self.assertNotIn("senha-secreta", r["erro"])
+
+
+class CredenciaisTest(unittest.TestCase):
+    def setUp(self):
+        self.pasta = tempfile.TemporaryDirectory()
+        ambiente = mock.patch.dict(os.environ, {"XDG_CACHE_HOME": self.pasta.name})
+        ambiente.start()
+        self.addCleanup(ambiente.stop)
+        self.addCleanup(self.pasta.cleanup)
+
+    def argumentos(self, *extras):
+        return pontomais.ler_argumentos(list(extras))
+
+    def test_sem_credenciais_vira_estado_proprio(self):
+        erro = pontomais.ErroSemCredenciais("faltando")
+        with mock.patch.object(pontomais, "executar", side_effect=erro):
+            r = pontomais.executar_seguro("8:48", 300, False)
+        self.assertEqual(r, {"estado": "sem_credenciais", "barra": "!", "erro": "faltando"})
+
+    def test_keyring_indisponivel_continua_sendo_erro(self):
+        with mock.patch.object(pontomais, "executar", side_effect=pontomais.ErroCredenciais("sem keyring")):
+            r = pontomais.executar_seguro("8:48", 300, False)
+        self.assertEqual(r["estado"], "erro")
+
+    def test_segredo_ausente(self):
+        falha = mock.Mock(returncode=1, stdout="")
+        with mock.patch.object(pontomais.subprocess, "run", return_value=falha):
+            with self.assertRaises(pontomais.ErroSemCredenciais):
+                pontomais.ler_segredo("cpf")
+            self.assertFalse(pontomais.segredo_existe("cpf"))
+
+    def test_gravar_segredo_envia_valor_por_stdin_e_nao_por_argv(self):
+        ok = mock.Mock(returncode=0)
+        with mock.patch.object(pontomais.subprocess, "run", return_value=ok) as execucao:
+            pontomais.gravar_segredo("password", "Pontomais senha", "segredo-123")
+        chamada = execucao.call_args
+        self.assertEqual(chamada.kwargs["input"], "segredo-123")
+        self.assertNotIn("segredo-123", " ".join(chamada.args[0]))
+        self.assertEqual(
+            chamada.args[0],
+            ["secret-tool", "store", "--label=Pontomais senha", "service", "pontomais", "attribute", "password"],
+        )
+
+    def test_gravar_segredo_falha_sem_vazar_valor(self):
+        falha = mock.Mock(returncode=1)
+        with mock.patch.object(pontomais.subprocess, "run", return_value=falha):
+            with self.assertRaises(pontomais.ErroCredenciais) as contexto:
+                pontomais.gravar_segredo("password", "Pontomais senha", "segredo-123")
+        self.assertNotIn("segredo-123", str(contexto.exception))
+
+    def test_cpf_e_normalizado_para_digitos(self):
+        with mock.patch.object(pontomais, "gravar_segredo") as gravar:
+            pontomais.gravar_credenciais("123.456.789-09", "")
+        gravar.assert_called_once_with("cpf", "Pontomais CPF", "12345678909")
+
+    def test_cpf_invalido_nao_grava(self):
+        with mock.patch.object(pontomais, "gravar_segredo") as gravar:
+            with self.assertRaises(pontomais.ErroPontomais):
+                pontomais.gravar_credenciais("123", "senha")
+        gravar.assert_not_called()
+
+    def test_salvar_vazio_e_erro(self):
+        with self.assertRaises(pontomais.ErroPontomais):
+            pontomais.gravar_credenciais("", "")
+
+    def test_salvar_limpa_cache_e_forca_atualizacao(self):
+        pontomais.salvar_cache(
+            {"dia": "2026-12-09", "batidas": ["08:00"], "sessao": {"token": "velho"}, "falha_login": {"em": 1}}
+        )
+        resultado = {"estado": "trabalhando", "barra": "1h00"}
+        with mock.patch.object(pontomais, "gravar_credenciais"), mock.patch.object(
+            pontomais, "status_credenciais", return_value={"cpf": True, "senha": True}
+        ), mock.patch.object(pontomais, "executar_seguro", return_value=resultado) as executar:
+            saida = pontomais.acao_salvar(self.argumentos("salvar", "--cpf=12345678909", "--senha=-abc"))
+        self.assertEqual(pontomais.carregar_cache(), {})
+        executar.assert_called_once_with("8:48", 300, True)
+        self.assertEqual(saida["resultado"], resultado)
+        self.assertTrue(saida["gravado"])
+        self.assertEqual(saida["credenciais"], {"cpf": True, "senha": True})
+
+    def test_salvar_aceita_senha_comecando_com_hifen(self):
+        self.assertEqual(self.argumentos("salvar", "--senha=-abc").senha, "-abc")
+
+    def test_salvar_com_falha_devolve_erro_sem_atualizar(self):
+        with mock.patch.object(pontomais, "gravar_credenciais", side_effect=pontomais.ErroPontomais("CPF inválido")), \
+            mock.patch.object(pontomais, "status_credenciais", return_value={"cpf": False, "senha": False}), \
+            mock.patch.object(pontomais, "executar_seguro") as executar:
+            saida = pontomais.acao_salvar(self.argumentos("salvar", "--cpf=1"))
+        executar.assert_not_called()
+        self.assertFalse(saida["gravado"])
+        self.assertEqual(saida["resultado"]["estado"], "erro")
+        self.assertTrue(pontomais.teve_erro(saida))
+
+    def test_apagar_remove_segredos_e_cache(self):
+        pontomais.salvar_cache({"dia": "2026-12-09", "batidas": ["08:00"]})
+        with mock.patch.object(pontomais, "apagar_segredo") as apagar, mock.patch.object(
+            pontomais, "status_credenciais", return_value={"cpf": False, "senha": False}
+        ):
+            saida = pontomais.acao_apagar(self.argumentos("apagar"))
+        self.assertEqual([c.args[0] for c in apagar.call_args_list], ["cpf", "password"])
+        self.assertEqual(pontomais.carregar_cache(), {})
+        self.assertEqual(saida, {"credenciais": {"cpf": False, "senha": False}})
+        self.assertFalse(pontomais.teve_erro(saida))
+
+    def test_status_nao_expoe_valores(self):
+        with mock.patch.object(pontomais, "segredo_existe", side_effect=[True, False]):
+            self.assertEqual(pontomais.acao_status(self.argumentos("status")), {"credenciais": {"cpf": True, "senha": False}})
+
+    def test_acao_padrao_e_calcular(self):
+        self.assertEqual(self.argumentos().acao, "calcular")
+
+
+if __name__ == "__main__":
+    unittest.main()

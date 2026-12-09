@@ -1,0 +1,59 @@
+{
+  "settings": {
+    "intervalo": {
+      "description": "De quanto em quanto tempo a barra atualiza, em segundos. A API do Pontomais é consultada a cada 5 minutos ou ao clicar.",
+      "label": "Intervalo de atualização (segundos)"
+    },
+    "jornada": {
+      "description": "Jornada diária no formato H:MM, por exemplo 8:48.",
+      "label": "Jornada"
+    }
+  },
+  "estado": {
+    "sem_batidas": "Sem batidas hoje",
+    "trabalhando": "Trabalhando",
+    "fora": "Fora do expediente",
+    "excedente": "Jornada cumprida",
+    "encerrada": "Jornada encerrada",
+    "erro": "Erro",
+    "sem_credenciais": "Credenciais não cadastradas"
+  },
+  "tooltip": {
+    "situacao": "Situação",
+    "batidas": "Batidas",
+    "nenhuma": "nenhuma",
+    "trabalhado": "Trabalhado",
+    "restante": "Restante",
+    "excedente": "Excedente",
+    "saida": "Saída prevista",
+    "jornada": "Jornada",
+    "erro": "Erro",
+    "configurar": "Configurar",
+    "configurar_dica": "Clique com o botão direito para cadastrar o CPF e a senha"
+  },
+  "erro": {
+    "desconhecido": "Erro desconhecido.",
+    "execucao": "Não foi possível executar o pontomais.py.",
+    "python": "Não foi possível iniciar o python3."
+  },
+  "painel": {
+    "titulo": "Credenciais do Pontomais",
+    "cpf": "CPF",
+    "senha": "Senha",
+    "cadastrado": "Cadastrado",
+    "nao_cadastrado": "Não cadastrado",
+    "trocar": "Digite para trocar",
+    "salvar": "Salvar",
+    "apagar": "Apagar",
+    "fechar": "Fechar",
+    "verificando": "Verificando...",
+    "falha": "Falha: {erro}",
+    "incompleto": "Falta cadastrar o CPF ou a senha.",
+    "login_ok": {
+      "one": "Login ok. {count} batida hoje.",
+      "other": "Login ok. {count} batidas hoje."
+    },
+    "falha_execucao": "Não foi possível executar o pontomais.py.",
+    "apagado": "Credenciais apagadas."
+  }
+}
