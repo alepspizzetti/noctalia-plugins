@@ -1,7 +1,7 @@
 {
   "settings": {
     "intervalo": {
-      "description": "How often the bar refreshes, in seconds. The Pontomais API is queried every 5 minutes or on click.",
+      "description": "How often the bar refreshes, in seconds. The Pontomais API is queried every 5 minutes or with the Refresh button in the panel.",
       "label": "Refresh interval (seconds)"
     },
     "jornada": {
@@ -86,5 +86,37 @@
     },
     "falha_execucao": "Could not run pontomais.py.",
     "apagado": "Credentials deleted."
+  },
+  "resumo": {
+    "titulo": "Pontomais",
+    "atualizar": "Refresh",
+    "fechar": "Close",
+    "carregando": "Loading...",
+    "hoje": "Today",
+    "situacao": "Status",
+    "trabalhado_local": "Worked (local estimate)",
+    "restante": "Remaining",
+    "excedente": "Overtime",
+    "saida": "Expected exit",
+    "jornada": "Workload",
+    "origem": "Workload source",
+    "banco": "Accumulated time bank",
+    "periodos": "Today periods",
+    "previsto": "Planned",
+    "realizado": "Recorded punches",
+    "em_andamento": "in progress",
+    "totais": "Official Pontomais totals",
+    "estado_totais": "Processing",
+    "regular": "Regular hours",
+    "extra": "Extra hours",
+    "faltante": "Missing hours",
+    "banco_dia": "Daily time bank",
+    "alertas": "Alerts",
+    "sem_alertas": "No alerts",
+    "grafico": "Last 7 days",
+    "legenda": "Official worked vs planned. Missing data has no bar.",
+    "escala": "Scale",
+    "batidas": "Punches",
+    "sem_dados": "no data"
   }
 }

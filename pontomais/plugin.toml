@@ -41,3 +41,13 @@ position = "auto"
 open_near_click = true
 keyboard_focus = "exclusive"
 dismiss_on_outside_click = false
+
+[[panel]]
+id = "resumo"
+entry = "resumo.luau"
+width = 440
+height = 600
+placement = "floating"
+position = "auto"
+open_near_click = true
+keyboard_focus = "exclusive"

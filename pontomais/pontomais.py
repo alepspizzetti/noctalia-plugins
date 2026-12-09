@@ -453,12 +453,22 @@ def consultar_historico(sessao, dia):
     resultado = []
     for data in dias:
         totais = {"estado": "indisponivel"}
+        previsto_min = None
+        trabalhado_min = None
         if data != dia:
             try:
-                totais = consultar_dia(sessao, data)["totais"]
+                dados = consultar_dia(sessao, data)
+                totais = dados["totais"]
+                previsto_min = dados["jornada_min"]
+                if totais["estado"] == "oficial":
+                    regular = parse_duracao(totais["regular"]) if totais["regular"] is not None else None
+                    extra = parse_duracao(totais["extra"]) if totais["extra"] is not None else None
+                    if regular is not None and extra is not None:
+                        trabalhado_min = regular + extra
             except ErroPontomais:
                 pass
-        resultado.append({"data": data.isoformat(), "batidas": batidas[data.isoformat()], "totais": totais})
+        resultado.append({"data": data.isoformat(), "batidas": batidas[data.isoformat()], "totais": totais,
+                          "previsto_min": previsto_min, "trabalhado_min": trabalhado_min})
     return resultado
 
 
@@ -556,6 +566,11 @@ def executar(jornada, ttl, forcar, agora=None):
             if item.get("data") == dia.isoformat():
                 item["totais"] = resultado["totais_oficiais"]
                 item["batidas"] = resultado["batidas"]
+                item["previsto_min"] = cache.get("jornada_api_min")
+                totais = resultado["totais_oficiais"]
+                item["trabalhado_min"] = None
+                if totais["estado"] == "oficial" and totais.get("regular") is not None and totais.get("extra") is not None:
+                    item["trabalhado_min"] = parse_duracao(totais["regular"]) + parse_duracao(totais["extra"])
     return resultado
 
 

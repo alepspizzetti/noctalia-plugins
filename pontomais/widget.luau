@@ -1,6 +1,7 @@
 --!nonstrict
 local SCRIPT = noctalia.pluginDir() .. "/pontomais.py"
 local ID_PAINEL = "alepspizzetti/pontomais:credenciais"
+local ID_RESUMO = "alepspizzetti/pontomais:resumo"
 local jornada = noctalia.getConfig("jornada")
 local intervalo = noctalia.getConfig("intervalo")
 
@@ -19,63 +20,14 @@ local function linha(chave, valor)
   return { noctalia.tr("tooltip." .. chave), valor }
 end
 
-local function adicionarSe(linhas, chave, valor)
-  if valor then
-    table.insert(linhas, linha(chave, valor))
-  end
-end
-
 local function linhasDoDia(resultado)
   local linhas = { linha("situacao", noctalia.tr("estado." .. resultado.estado)) }
-  local batidas = #resultado.batidas > 0 and table.concat(resultado.batidas, "  ") or noctalia.tr("tooltip.nenhuma")
-  local previstos = resultado.periodos_previstos
-  if type(previstos) == "table" and #previstos > 0 then
-    local horarios = {}
-    for _, periodo in ipairs(previstos) do
-      table.insert(horarios, periodo.entrada .. "–" .. periodo.saida)
-    end
-    table.insert(linhas, linha("previsto", table.concat(horarios, "  ")))
-  end
-  table.insert(linhas, linha("realizado", batidas))
-  table.insert(linhas, linha("trabalhado_estimado", resultado.trabalhado))
-  adicionarSe(linhas, "restante", resultado.restante)
-  adicionarSe(linhas, "excedente", resultado.excedente)
-  adicionarSe(linhas, "saida", resultado.saida_prevista)
-  table.insert(linhas, linha("jornada", resultado.jornada))
-  if resultado.jornada_origem == "configurada" then
-    table.insert(linhas, linha("fallback_jornada", noctalia.tr("tooltip.fallback_aviso")))
-  end
+  if resultado.restante then table.insert(linhas, linha("restante", resultado.restante)) end
+  if resultado.excedente then table.insert(linhas, linha("excedente", resultado.excedente)) end
+  if resultado.saida_prevista then table.insert(linhas, linha("saida", resultado.saida_prevista)) end
   table.insert(linhas, linha("banco_horas", resultado.banco_horas or noctalia.tr("tooltip.indisponivel")))
-  local totais = resultado.totais_oficiais or { estado = "indisponivel" }
-  if totais.estado == "oficial" then
-    table.insert(linhas, linha("totais_oficiais", noctalia.tr("tooltip.disponiveis")))
-    for _, chave in ipairs({ "regular", "extra", "faltante", "banco_dia" }) do
-      table.insert(linhas, linha(chave, totais[chave] or noctalia.tr("tooltip.indisponivel")))
-    end
-  else
-    table.insert(linhas, linha("totais_oficiais", noctalia.tr("tooltip." .. (totais.estado == "processando" and "processando" or "indisponivel"))))
-  end
-  for _, alerta in ipairs(resultado.alertas or {}) do
-    table.insert(linhas, linha("alerta", noctalia.tr("alerta." .. alerta)))
-  end
-  if type(resultado.historico) == "table" then
-    table.insert(linhas, linha("historico", noctalia.tr("tooltip.ultimos_dias")))
-    for _, dia in ipairs(resultado.historico) do
-      local resumo = #dia.batidas > 0 and table.concat(dia.batidas, " ") or noctalia.tr("tooltip.nenhuma")
-      local t = dia.totais or {}
-      if t.estado == "oficial" then
-        resumo = resumo .. " · " .. noctalia.tr("tooltip.regular_curto") .. " " .. (t.regular or "–")
-          .. " " .. noctalia.tr("tooltip.extra_curto") .. " " .. (t.extra or "–")
-          .. " " .. noctalia.tr("tooltip.faltante_curto") .. " " .. (t.faltante or "–")
-          .. " " .. noctalia.tr("tooltip.banco_curto") .. " " .. (t.banco_dia or "–")
-      else
-        resumo = resumo .. " · " .. noctalia.tr("tooltip." .. (t.estado == "processando" and "processando" or "indisponivel"))
-      end
-      table.insert(linhas, { dia.data:sub(9, 10) .. "/" .. dia.data:sub(6, 7), resumo })
-    end
-  else
-    table.insert(linhas, linha("historico", noctalia.tr("tooltip.indisponivel")))
-  end
+  local alerta = (resultado.alertas or {})[1]
+  if alerta then table.insert(linhas, linha("alerta", noctalia.tr("alerta." .. alerta))) end
   return linhas
 end
 
@@ -117,6 +69,7 @@ local function mostrar(resultado)
   barWidget.setText(resultado.barra)
   barWidget.setColor(corDe(resultado))
   barWidget.setTooltip(tooltipDe(resultado))
+  noctalia.state.set("resultado", resultado)
 end
 
 local function falhaDeExecucao(resposta)
@@ -153,6 +106,10 @@ noctalia.state.watch("atualizar", function(valor)
     atualizar(false)
   end
 end)
+noctalia.state.watch("resultado_painel", function(resultado)
+  if type(resultado) == "table" and resultado.estado then mostrar(resultado) end
+end)
+noctalia.state.set("jornada_widget", jornada)
 
 noctalia.setUpdateInterval(intervalo * 1000)
 barWidget.setText("...")
@@ -162,7 +119,7 @@ function update()
 end
 
 function onClick()
-  atualizar(true)
+  noctalia.togglePanel(ID_RESUMO)
 end
 
 function onRightClick()

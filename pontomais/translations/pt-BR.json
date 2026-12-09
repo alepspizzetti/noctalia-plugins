@@ -1,7 +1,7 @@
 {
   "settings": {
     "intervalo": {
-      "description": "De quanto em quanto tempo a barra atualiza, em segundos. A API do Pontomais é consultada a cada 5 minutos ou ao clicar.",
+      "description": "De quanto em quanto tempo a barra atualiza, em segundos. A API do Pontomais é consultada a cada 5 minutos ou pelo botão Atualizar no painel.",
       "label": "Intervalo de atualização (segundos)"
     },
     "jornada": {
@@ -86,5 +86,37 @@
     },
     "falha_execucao": "Não foi possível executar o pontomais.py.",
     "apagado": "Credenciais apagadas."
+  },
+  "resumo": {
+    "titulo": "Pontomais",
+    "atualizar": "Atualizar",
+    "fechar": "Fechar",
+    "carregando": "Carregando...",
+    "hoje": "Hoje",
+    "situacao": "Situação",
+    "trabalhado_local": "Trabalhado (estimativa local)",
+    "restante": "Restante",
+    "excedente": "Excedente",
+    "saida": "Saída prevista",
+    "jornada": "Jornada",
+    "origem": "Origem da jornada",
+    "banco": "Saldo acumulado do banco",
+    "periodos": "Períodos de hoje",
+    "previsto": "Previsto",
+    "realizado": "Batidas reais",
+    "em_andamento": "em andamento",
+    "totais": "Totais oficiais do Pontomais",
+    "estado_totais": "Processamento",
+    "regular": "Horas regulares",
+    "extra": "Horas extras",
+    "faltante": "Horas faltantes",
+    "banco_dia": "Banco do dia",
+    "alertas": "Alertas",
+    "sem_alertas": "Nenhum alerta",
+    "grafico": "Últimos 7 dias",
+    "legenda": "Trabalhado oficial x previsto. Dias sem dados ficam sem barra.",
+    "escala": "Escala",
+    "batidas": "Batidas",
+    "sem_dados": "sem dados"
   }
 }

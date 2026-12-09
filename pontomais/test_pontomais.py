@@ -135,6 +135,23 @@ class AlertasTest(unittest.TestCase):
 
 
 class ExtracaoTest(unittest.TestCase):
+    def test_historico_grafico_usa_apenas_dia_processado_com_duracoes_validas(self):
+        dia_processado = {"jornada_min": 480, "totais": {"estado": "oficial", "regular": "7h30", "extra": "0h30"}}
+        dia_pendente = {"jornada_min": 480, "totais": {"estado": "processando"}}
+        dia_parcial = {"jornada_min": None, "totais": {"estado": "oficial", "regular": "7h30", "extra": None}}
+        with mock.patch.object(pontomais, "cabecalhos_autenticados", return_value={}), \
+             mock.patch.object(pontomais, "requisitar", return_value={"work_days": []}), \
+             mock.patch.object(pontomais, "consultar_dia", side_effect=[dia_processado, dia_pendente, dia_parcial] + [pontomais.ErroRede("sem rede")] * 3):
+            historico = pontomais.consultar_historico({"token": "teste"}, DIA)
+        self.assertEqual(len(historico), 7)
+        self.assertIsNone(historico[0]["trabalhado_min"])
+        self.assertIsNone(historico[0]["previsto_min"])
+        self.assertEqual((historico[1]["trabalhado_min"], historico[1]["previsto_min"]), (480, 480))
+        self.assertIsNone(historico[2]["trabalhado_min"])
+        self.assertEqual(historico[2]["previsto_min"], 480)
+        self.assertIsNone(historico[3]["previsto_min"])
+        self.assertIsNone(historico[3]["trabalhado_min"])
+
     def test_periodos_e_totais_oficiais_processados(self):
         resposta = {"work_day": {"date": DIA.isoformat(), "shift_day": {"periods": [
             {"enter_time": "08:00", "leave_time": "12:00"},
@@ -216,20 +233,63 @@ class ExtracaoTest(unittest.TestCase):
 
 class WidgetTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("lua"), "Lua não instalado")
+    def test_painel_tem_scroll_barras_apenas_para_dados_presentes_e_atualizacao_manual(self):
+        caminho = str(Path(__file__).with_name("resumo.luau"))
+        script = '''
+          local arvore, comando
+          local dados = {estado="trabalhando", batidas={"08:00", "12:00", "13:00"},
+            periodos_previstos={{entrada="08:00",saida="12:00"},{entrada="13:00",saida="17:00"}},
+            trabalhado="5h00", jornada="8h00", jornada_origem="pontomais",
+            totais_oficiais={estado="processando"}, alertas={}, historico={
+              {data="2026-12-09",batidas={"08:00"},totais={estado="processando"},previsto_min=480},
+              {data="2026-12-08",batidas={},totais={estado="oficial"},previsto_min=480,trabalhado_min=450}}}
+          ui = setmetatable({}, {__index=function(_,kind)
+            return function(props,children) return {kind=kind,props=props,children=children or {}} end
+          end})
+          noctalia = {pluginDir=function() return "." end, tr=function(k) return k end,
+            state={get=function(k) if k=="resultado" then return dados end; return "8:48" end,
+              watch=function() end,set=function() end},
+            json={decode=function() return dados end},
+            runAsync=function(argv,callback) comando=argv; callback({stdout="ok"}); return true end}
+          panel = {render=function(tree) arvore=tree end,close=function() end}
+          dofile(PATH)
+          onOpen()
+          local counts = {}
+          local texts = {}
+          local function visit(node)
+            counts[node.kind]=(counts[node.kind] or 0)+1
+            if node.kind=="label" then texts[node.props.text]=true end
+            for _,child in ipairs(node.children) do visit(child) end
+          end
+          visit(arvore)
+          assert(counts.scroll==1)
+          assert(counts.progress==3)
+          assert(texts["09/12"] and texts["08/12"])
+          assert(texts["08:00–12:00"] == nil)
+          assert(texts["1. 08:00–12:00"])
+          onAtualizar()
+          assert(comando[#comando]=="--atualizar")
+        '''.replace("PATH", '"' + caminho + '"')
+        processo = subprocess.run(["lua", "-"], input=script, text=True, capture_output=True)
+        self.assertEqual(processo.returncode, 0, processo.stderr)
+
+    @unittest.skipUnless(shutil.which("lua"), "Lua não instalado")
     def test_verde_apenas_para_excedente_positivo(self):
         caminho = str(Path(__file__).with_name("widget.luau"))
         script = '''
           local colors = {}
           local tooltip = {}
+          local opened
           local result
           noctalia = {
             pluginDir = function() return "." end,
             getConfig = function(k) return k == "intervalo" and 60 or "8:48" end,
-            state = {get = function() return nil end, watch = function() end},
+            state = {get = function() return nil end, watch = function() end, set = function() end},
             tr = function(k) return k end,
             json = {decode = function() return result end},
             runAsync = function(_, callback) callback({stdout = "ok"}); return true end,
             setUpdateInterval = function() end,
+            togglePanel = function(id) opened = id end,
           }
           barWidget = {
             setText = function() end,
@@ -250,7 +310,7 @@ class WidgetTest(unittest.TestCase):
             end
           end
           assert(value("tooltip.banco_horas") == "tooltip.indisponivel")
-          assert(value("tooltip.fallback_jornada") == "tooltip.fallback_aviso")
+          assert(value("tooltip.fallback_jornada") == nil)
           result.banco_horas = "+1h30"
           result.jornada_origem = "pontomais"
           update()
@@ -260,10 +320,17 @@ class WidgetTest(unittest.TestCase):
           result.totais_oficiais = {estado = "oficial", regular = "8h00", extra = "0h00", faltante = "0h00", banco_dia = "+0h00"}
           result.historico = {{data = "2026-12-09", batidas = {"08:00", "12:00"}, totais = result.totais_oficiais}}
           update()
-          assert(value("tooltip.previsto") == "08:00–12:00")
-          assert(value("tooltip.realizado") == "tooltip.nenhuma")
-          assert(value("tooltip.regular") == "8h00")
-          assert(value("09/12") ~= nil)
+          assert(value("tooltip.previsto") == nil)
+          assert(value("tooltip.realizado") == nil)
+          assert(value("tooltip.regular") == nil)
+          assert(value("09/12") == nil)
+          assert(#tooltip <= 5)
+          result.alertas = {"batida_possivel", "ocorrencias"}
+          update()
+          assert(value("tooltip.alerta") == "alerta.batida_possivel")
+          assert(#tooltip <= 5)
+          onClick()
+          assert(opened == "alepspizzetti/pontomais:resumo")
           assert(render(0, "+0h00") == "on_surface")
           assert(render(12, "0h12") == "on_surface")
           print("ok")
