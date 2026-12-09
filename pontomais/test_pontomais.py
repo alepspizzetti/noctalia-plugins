@@ -369,7 +369,7 @@ class WidgetTest(unittest.TestCase):
         self.assertEqual(processo.returncode, 0, processo.stderr)
 
     @unittest.skipUnless(shutil.which("lua"), "Lua não instalado")
-    def test_verde_apenas_para_excedente_positivo(self):
+    def test_cor_da_estimativa_local_na_barra(self):
         caminho = str(Path(__file__).with_name("widget.luau"))
         script = '''
           local colors = {}
@@ -396,13 +396,28 @@ class WidgetTest(unittest.TestCase):
             setColor = function(c) table.insert(colors, c) end,
           }
           dofile(PATH)
-          local function render(remaining, label)
-            result = {estado = "encerrada", barra = label, batidas = {}, trabalhado = "0h00",
+          local function render(remaining, label, state)
+            result = {estado = state or "encerrada", barra = label, batidas = {}, trabalhado = "0h00",
               jornada = "8h48", jornada_origem = "configurada", restante_min = remaining}
             update()
             return colors[#colors]
           end
-          assert(render(-12, "+0h12") == "#00ff9f")
+          for _, case in ipairs({
+            {-11, "+0h11", "#00ff9f"},
+            {-10, "+0h10", "#ffff00"},
+            {-9, "+0h09", "#ffff00"},
+            {0, "+0h00", "#ffff00"},
+            {9, "0h09", "#ffff00"},
+            {10, "0h10", "#ffff00"},
+            {11, "0h11", "on_surface"},
+          }) do
+            assert(render(case[1], case[2]) == case[3], "cor incorreta em " .. case[2])
+          end
+          assert(render(0, "--", "sem_batidas") == "on_surface")
+          assert(render(nil, "--", "sem_batidas") == "on_surface")
+          assert(render(nil, "!", "erro") == "error")
+          assert(render(nil, "!", "sem_credenciais") == "primary")
+          render(-12, "+0h12")
           local function value(key)
             for _, row in ipairs(tooltip) do
               if row[1] == key then return row[2] end
@@ -433,7 +448,6 @@ class WidgetTest(unittest.TestCase):
           assert(publicacoes == antes)
           onClick()
           assert(opened == "alepspizzetti/pontomais:resumo")
-          assert(render(0, "+0h00") == "on_surface")
           assert(render(12, "0h12") == "on_surface")
           print("ok")
         '''.replace("PATH", '"' + caminho + '"')

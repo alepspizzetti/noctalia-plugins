@@ -59,7 +59,14 @@ local function corDe(resultado)
   if resultado.estado == "sem_credenciais" then
     return "primary"
   end
-  if (resultado.restante_min or 0) < 0 and resultado.barra:sub(1, 1) == "+" then
+  if resultado.estado == "sem_batidas" then
+    return "on_surface"
+  end
+  local restante = resultado.restante_min
+  if type(restante) == "number" and restante >= -10 and restante <= 10 then
+    return "#ffff00"
+  end
+  if type(restante) == "number" and restante < -10 and resultado.barra:sub(1, 1) == "+" then
     return "#00ff9f"
   end
   return "on_surface"

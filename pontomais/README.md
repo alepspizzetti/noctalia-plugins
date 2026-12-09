@@ -78,7 +78,7 @@ E inclua `pontomais` na lista de widgets da barra (`start`, `center` ou `end`).
 
 ## Uso
 
-- **Barra:** tempo que falta para fechar a jornada, como `2h14`. Depois de bater a jornada, mostra o excedente em verde, como `+0h12`. Em `+0h00`, mantém a cor normal.
+- **Barra:** tempo que falta para fechar a jornada, como `2h14`. A cor fica amarela quando a estimativa local está entre 10 minutos restantes e 10 minutos excedentes, incluindo `+0h00`. Acima de 10 minutos excedentes fica verde, como `+0h11`; com mais de 10 minutos restantes mantém a cor normal. A cor não indica que o Pontomais já processou hora extra ou falta.
 - **`--`:** nenhuma batida hoje.
 - **`!` em cor de destaque:** credenciais não cadastradas. O tooltip pede o clique direito para configurar.
 - **`!` em vermelho:** erro de login ou rede. A mensagem aparece no tooltip.
