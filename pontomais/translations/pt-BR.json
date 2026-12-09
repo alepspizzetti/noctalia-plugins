@@ -113,10 +113,20 @@
     "banco_dia": "Banco do dia",
     "alertas": "Alertas",
     "sem_alertas": "Nenhum alerta",
-    "grafico": "Últimos 7 dias",
+    "grafico": "Gráfico e histórico",
     "legenda": "Trabalhado oficial x previsto. Dias sem dados ficam sem barra.",
     "escala": "Escala",
     "batidas": "Batidas",
-    "sem_dados": "sem dados"
+    "sem_dados": "sem dados",
+    "sete_dias": "7 dias",
+    "trinta_dias": "30 dias",
+    "personalizado": "Personalizado",
+    "limite_periodo": "Até 30 dias, somente datas até hoje. Histórico em cache por 30 min.",
+    "inicio": "Início AAAA-MM-DD",
+    "fim": "Fim AAAA-MM-DD",
+    "aplicar": "Aplicar",
+    "datas_obrigatorias": "Informe as duas datas.",
+    "sabado": "sábado (fim de semana)",
+    "domingo": "domingo (fim de semana)"
   }
 }

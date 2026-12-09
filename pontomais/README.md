@@ -86,9 +86,11 @@ E inclua `pontomais` na lista de widgets da barra (`start`, `center` ou `end`).
 - **Clique esquerdo:** abre o painel de resumo perto do widget. O botão **Atualizar** nesse painel ignora o cache e consulta o Pontomais na hora.
 - **Clique direito:** abre o painel de credenciais.
 
-A barra atualiza a cada 60 segundos (configurável). As batidas, a jornada de hoje, os totais e o banco de horas são consultados a cada 5 minutos ou ao usar **Atualizar**. O histórico de 7 dias é consultado a cada 30 minutos ou ao usar **Atualizar**, pois usa um GET para as batidas e até 6 GETs para os dados de cada data anterior. Entre consultas, a estimativa da barra continua mudando minuto a minuto sem rede.
+A barra atualiza a cada 60 segundos (configurável). As batidas, a jornada de hoje, os totais e o banco de horas são consultados a cada 5 minutos ou ao usar **Atualizar**. O histórico de 7 dias é consultado a cada 30 minutos, pois usa um GET para as batidas e até 6 GETs para os dados de cada data anterior. Entre consultas, a estimativa da barra continua mudando minuto a minuto sem rede.
 
-O painel tem rolagem e mostra o resumo de hoje, cada período previsto e par de batidas reais, estimativa local separada dos totais oficiais, saldo acumulado do banco, alertas e histórico de sete dias. O gráfico usa duas barras por data, **Trabalhado oficial** e **Previsto**, com escala comum indicada no topo. O trabalhado só entra no gráfico quando o Pontomais processou o dia e informou horas regulares e extras válidas; o previsto só entra quando a jornada do próprio dia foi validada. Ausência de dados ou processamento pendente aparece como **sem dados**, sem barra. As batidas continuam visíveis mesmo nesses dias.
+O painel tem rolagem e mostra o resumo de hoje, cada período previsto e par de batidas reais, estimativa local separada dos totais oficiais, saldo acumulado do banco e alertas. O gráfico e o histórico usam o mesmo seletor: 7 dias por padrão, últimos 30 dias ou intervalo personalizado com início e fim no formato `AAAA-MM-DD`. O personalizado aceita de 1 a 30 dias e termina, no máximo, hoje. Sábado e domingo são marcados como fim de semana, mesmo sem batidas; quando houve trabalho nesses dias, as batidas e os totais continuam visíveis.
+
+O gráfico usa duas barras por data, **Trabalhado oficial** e **Previsto**, com escala comum indicada no topo. O trabalhado só entra quando o Pontomais processou o dia e informou horas regulares e extras válidas; o previsto só entra quando a jornada do próprio dia foi validada. Ausência de dados ou processamento pendente aparece como **sem dados**, sem barra. As batidas continuam visíveis mesmo nesses dias. A consulta de batidas aceita um intervalo, mas os totais e a jornada usam um endpoint por dia. Por isso, 30 dias ou um intervalo personalizado são carregados somente ao selecionar o período, com cache de 30 minutos por intervalo (até três intervalos). **Atualizar** força os dados de hoje, mas respeita esse cache para o histórico, pois uma consulta de 30 dias pode exigir até 29 GETs diários.
 
 ## Cálculo
 
@@ -99,7 +101,7 @@ O painel tem rolagem e mostra o resumo de hoje, cada período previsto e par de 
 - **Previsto x realizado:** mostra os períodos de `work_day.shift_day.periods` somente quando a data e todos os horários são válidos. Se `work_day` ou `periods` vier nulo, mostra somente as batidas reais, sem inventar período.
 - **Totais oficiais:** mostra `regular_time`, `extra_time`, `missing_time` e `time_balance` do `work_day` somente quando `process_status.name` é `Processada`. Enquanto o dia não está processado, mostra `aguardando processamento`; se a consulta ou o campo falhar, mostra `indisponível`. A contribuição ao banco do dia é diferente do saldo acumulado em `employee.time_balance` e da estimativa de excedente da barra.
 - **Alertas:** uma batida de saída ainda aberta gera aviso de possível esquecimento somente 90 minutos após a última saída planejada. Ocorrências e espelhos pendentes são avisados somente quando `GET /api/employees/statuses/{id}` retorna `occurrences` ou `unsigned_closing_mirrors_count` como inteiros positivos; a ausência de campo ou erro de consulta não gera aviso.
-- **Histórico:** `GET /api/time_cards/work_days/current` com recorte de 7 dias fornece batidas por data; os totais e a jornada vêm do `GET /api/time_card_control/current/work_days/AAAA-MM-DD` de cada dia anterior. Um dia sem processamento não recebe totais estimados nem barra de trabalho no gráfico.
+- **Histórico:** `GET /api/time_cards/work_days/current` com recorte do período selecionado fornece batidas por data; os totais e a jornada vêm do `GET /api/time_card_control/current/work_days/AAAA-MM-DD` de cada dia anterior. Um dia sem processamento não recebe totais estimados nem barra de trabalho no gráfico.
 - **Saída prevista:** agora mais o restante. O almoço **não** é somado antes de ser batido: o intervalo só entra no cálculo quando já está nas batidas. Em intervalo (último par fechado), a saída prevista assume que você volta agora.
 - Depois de cumprir a jornada, a saída prevista deixa de ser exibida.
 
@@ -136,7 +138,9 @@ python3 pontomais/pontomais.py status
 | Opção | Descrição |
 | --- | --- |
 | `--jornada H:MM` | Fallback da jornada diária (padrão `8:48`). |
-| `--atualizar` | Ignora o cache e consulta a API. |
+| `--atualizar` | Ignora o cache dos dados de hoje; o histórico mantém o TTL de 30 minutos. |
+| `--dias 7` ou `--dias 30` | Período do histórico, com 7 dias como padrão. |
+| `--inicio AAAA-MM-DD --fim AAAA-MM-DD` | Período personalizado de 1 a 30 dias, sem data futura. |
 | `--ttl SEGUNDOS` | Validade das batidas em cache (padrão `300`). |
 
 Ações (primeiro argumento, padrão `calcular`):

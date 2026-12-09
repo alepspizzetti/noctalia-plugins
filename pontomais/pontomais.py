@@ -445,8 +445,8 @@ def horario_valido(valor):
     return True
 
 
-def consultar_historico(sessao, dia):
-    dias = [dia - timedelta(days=indice) for indice in range(7)]
+def consultar_historico(sessao, dia, quantidade=7):
+    dias = [dia - timedelta(days=indice) for indice in range(quantidade)]
     parametros = urllib.parse.urlencode({"start_date": dias[-1].isoformat(), "end_date": dia.isoformat(), "attributes": "time_cards"})
     resposta = requisitar("GET", f"/api/time_cards/work_days/current?{parametros}", cabecalhos_autenticados(sessao))
     batidas = extrair_historico_batidas(resposta, dias)
@@ -467,7 +467,7 @@ def consultar_historico(sessao, dia):
                         trabalhado_min = regular + extra
             except ErroPontomais:
                 pass
-        resultado.append({"data": data.isoformat(), "batidas": batidas[data.isoformat()], "totais": totais,
+        resultado.append({"data": data.isoformat(), "dia_semana": data.weekday(), "batidas": batidas[data.isoformat()], "totais": totais,
                           "previsto_min": previsto_min, "trabalhado_min": trabalhado_min})
     return resultado
 
@@ -525,15 +525,6 @@ def atualizar_cache(cache, dia, agora, forcar=False):
             banco_min, status = consultar_banco_e_status(cache["sessao"])
         except ErroPontomais:
             pass
-        if forcar or cache.get("historico_dia") != dia.isoformat() or agora.timestamp() - cache.get("historico_buscado_em", 0) >= TTL_HISTORICO:
-            try:
-                cache["historico"] = consultar_historico(cache["sessao"], dia)
-                cache["historico_dia"] = dia.isoformat()
-                cache["historico_buscado_em"] = agora.timestamp()
-            except ErroPontomais:
-                cache["historico"] = None
-                cache["historico_dia"] = dia.isoformat()
-                cache["historico_buscado_em"] = agora.timestamp()
     cache.update({"dia": dia.isoformat(), "batidas": batidas, "jornada_api_min": jornada_api_min, "banco_min": banco_min, "periodos": periodos, "totais": totais, "status": status, "buscado_em": agora.timestamp()})
     salvar_cache(cache)
 
@@ -546,9 +537,51 @@ def garantir_batidas(cache, dia, agora, ttl, forcar):
     atualizar_cache(cache, dia, agora, forcar)
 
 
-def executar(jornada, ttl, forcar, agora=None):
+def periodo_historico(hoje, inicio=None, fim=None, quantidade=7):
+    if inicio or fim:
+        if not inicio or not fim:
+            raise ErroPontomais("Informe início e fim no formato AAAA-MM-DD.")
+        try:
+            data_inicial = date.fromisoformat(inicio)
+            data_final = date.fromisoformat(fim)
+        except (TypeError, ValueError):
+            raise ErroPontomais("Datas inválidas: use AAAA-MM-DD.") from None
+        if data_inicial.isoformat() != inicio or data_final.isoformat() != fim:
+            raise ErroPontomais("Datas inválidas: use AAAA-MM-DD.")
+        quantidade = (data_final - data_inicial).days + 1
+    else:
+        if quantidade not in (7, 30):
+            raise ErroPontomais("Escolha 7 ou 30 dias.")
+        data_final = hoje
+        data_inicial = hoje - timedelta(days=quantidade - 1)
+    if not 1 <= quantidade <= 30 or data_final > hoje:
+        raise ErroPontomais("O intervalo deve ter de 1 a 30 dias e terminar até hoje.")
+    return data_inicial, data_final, quantidade
+
+
+def historico_em_cache(cache, agora, inicio, fim, quantidade):
+    chave = f"{inicio.isoformat()}:{fim.isoformat()}"
+    historicos = cache.get("historicos")
+    if not isinstance(historicos, dict):
+        historicos = {}
+    entrada = historicos.get(chave)
+    if not isinstance(entrada, dict) or agora.timestamp() - entrada.get("buscado_em", 0) >= TTL_HISTORICO:
+        try:
+            dados = consultar_historico(cache["sessao"], fim) if quantidade == 7 else consultar_historico(cache["sessao"], fim, quantidade)
+        except ErroPontomais:
+            dados = None
+        entrada = {"dados": dados, "buscado_em": agora.timestamp()}
+        historicos[chave] = entrada
+        historicos = dict(sorted(historicos.items(), key=lambda par: par[1].get("buscado_em", 0), reverse=True)[:3])
+        cache["historicos"] = historicos
+        salvar_cache(cache)
+    return entrada["dados"]
+
+
+def executar(jornada, ttl, forcar, agora=None, inicio=None, fim=None, dias=7):
     agora = agora or datetime.now()
     dia = agora.date()
+    inicio_historico, fim_historico, quantidade = periodo_historico(dia, inicio, fim, dias)
     jornada_configurada_min = parse_duracao(jornada)
     cache = carregar_cache()
     garantir_batidas(cache, dia, agora, ttl, forcar)
@@ -560,7 +593,7 @@ def executar(jornada, ttl, forcar, agora=None):
     resultado["periodos_previstos"] = cache.get("periodos")
     resultado["totais_oficiais"] = cache.get("totais") or {"estado": "indisponivel"}
     resultado["alertas"] = alertas_do_dia(batidas, agora, cache.get("periodos"), cache.get("status"))
-    resultado["historico"] = cache.get("historico") if cache.get("historico_dia") == dia.isoformat() else None
+    resultado["historico"] = historico_em_cache(cache, agora, inicio_historico, fim_historico, quantidade) if cache.get("sessao") else None
     if isinstance(resultado["historico"], list):
         for item in resultado["historico"]:
             if item.get("data") == dia.isoformat():
@@ -593,9 +626,9 @@ def alertas_do_dia(batidas, agora, periodos, status):
     return alertas
 
 
-def executar_seguro(jornada, ttl, forcar):
+def executar_seguro(jornada, ttl, forcar, inicio=None, fim=None, dias=7):
     try:
-        return executar(jornada, ttl, forcar)
+        return executar(jornada, ttl, forcar, inicio=inicio, fim=fim, dias=dias)
     except ErroSemCredenciais as erro:
         return montar_sem_credenciais(str(erro))
     except ErroPontomais as erro:
@@ -629,7 +662,7 @@ def invalidar_cache():
 
 
 def acao_calcular(argumentos):
-    return executar_seguro(argumentos.jornada, argumentos.ttl, argumentos.atualizar)
+    return executar_seguro(argumentos.jornada, argumentos.ttl, argumentos.atualizar, argumentos.inicio, argumentos.fim, argumentos.dias)
 
 
 def acao_status(argumentos):
@@ -665,6 +698,9 @@ def ler_argumentos(argv):
     analisador.add_argument("--jornada", default=JORNADA_PADRAO, help="jornada diária no formato H:MM")
     analisador.add_argument("--ttl", type=int, default=TTL_PADRAO, help="segundos de validade das batidas em cache")
     analisador.add_argument("--atualizar", action="store_true", help="ignora o cache e consulta a API")
+    analisador.add_argument("--dias", type=int, default=7, help="histórico dos últimos 7 ou 30 dias")
+    analisador.add_argument("--inicio", help="data inicial personalizada, AAAA-MM-DD")
+    analisador.add_argument("--fim", help="data final personalizada, AAAA-MM-DD")
     analisador.add_argument("--cpf", default="", help="usado por salvar; use --cpf=VALOR")
     analisador.add_argument("--senha", default="", help="usado por salvar; use --senha=VALOR")
     return analisador.parse_args(argv)

@@ -2,6 +2,9 @@
 local SCRIPT = noctalia.pluginDir() .. "/pontomais.py"
 local resultado = nil
 local ocupado = false
+local periodo = "7"
+local inicioDigitado = ""
+local fimDigitado = ""
 
 local function tr(chave)
   return noctalia.tr("resumo." .. chave)
@@ -94,7 +97,7 @@ local function historico(result)
   for _, dia in ipairs(dias) do
     local status = (dia.totais or {}).estado
     local conteudo = {
-      ui.label({ text = dataCurta(dia.data), fontWeight = "medium" }),
+      ui.label({ text = dataCurta(dia.data) .. (dia.dia_semana == 5 and " · " .. tr("sabado") or dia.dia_semana == 6 and " · " .. tr("domingo") or ""), fontWeight = "medium" }),
       ui.column({ gap = 3 }, barras(dia, escala)),
       ui.label({ text = tr("batidas") .. ": " .. (#(dia.batidas or {}) > 0 and table.concat(dia.batidas, " · ") or noctalia.tr("tooltip.nenhuma")), color = "on_surface_variant" }),
       ui.label({ text = tr("estado_totais") .. ": " .. noctalia.tr("tooltip." .. (status == "oficial" and "disponiveis" or status == "processando" and "processando" or "indisponivel")), color = "on_surface_variant" }),
@@ -114,10 +117,23 @@ local function render()
   local linhas = {
     ui.row({ gap = 8, align = "center" }, {
       ui.label({ text = tr("titulo"), fontSize = 16, fontWeight = "bold", flexGrow = 1 }),
-      ui.button({ text = tr("atualizar"), variant = "primary", enabled = not ocupado, onClick = "onAtualizar" }),
+      ui.button({ text = tr("atualizar"), variant = "primary", enabled = not ocupado and (periodo ~= "custom" or (inicioDigitado ~= "" and fimDigitado ~= "")), onClick = "onAtualizar" }),
       ui.button({ text = tr("fechar"), variant = "ghost", onClick = "onFechar" }),
     }),
   }
+  table.insert(linhas, ui.row({ gap = 4 }, {
+    ui.button({ text = tr("sete_dias"), selected = periodo == "7", enabled = not ocupado, onClick = "onSete" }),
+    ui.button({ text = tr("trinta_dias"), selected = periodo == "30", enabled = not ocupado, onClick = "onTrinta" }),
+    ui.button({ text = tr("personalizado"), selected = periodo == "custom", enabled = not ocupado, onClick = "onPersonalizado" }),
+  }))
+  if periodo == "custom" then
+    table.insert(linhas, ui.label({ text = tr("limite_periodo"), color = "on_surface_variant" }))
+    table.insert(linhas, ui.row({ gap = 6 }, {
+      ui.input({ key = "inicio", placeholder = tr("inicio"), onChange = "onInicio", flexGrow = 1 }),
+      ui.input({ key = "fim", placeholder = tr("fim"), onChange = "onFim", flexGrow = 1 }),
+      ui.button({ text = tr("aplicar"), enabled = not ocupado, onClick = "onAplicar" }),
+    }))
+  end
   if not resultado then
     table.insert(linhas, ui.label({ text = tr("carregando") }))
   elseif resultado.estado == "erro" or resultado.estado == "sem_credenciais" then
@@ -141,7 +157,8 @@ local function render()
   end
   panel.render(ui.column({ gap = 8, padding = 14 }, {
     linhas[1],
-    ui.scroll({ gap = 8, flexGrow = 1 }, { table.unpack(linhas, 2) }),
+    ui.column({ gap = 6 }, { linhas[2], periodo == "custom" and linhas[3] or ui.spacer({}), periodo == "custom" and linhas[4] or ui.spacer({}) }),
+    ui.scroll({ gap = 8, flexGrow = 1 }, { table.unpack(linhas, periodo == "custom" and 5 or 3) }),
   }))
 end
 
@@ -150,12 +167,17 @@ local function executar(forcar)
   ocupado = true
   render()
   local argv = { "python3", SCRIPT, "--jornada", noctalia.state.get("jornada_widget") or "8:48" }
+  if periodo == "30" then table.insert(argv, "--dias=30") end
+  if periodo == "custom" then
+    table.insert(argv, "--inicio=" .. inicioDigitado)
+    table.insert(argv, "--fim=" .. fimDigitado)
+  end
   if forcar then table.insert(argv, "--atualizar") end
   local aceito = noctalia.runAsync(argv, function(resposta)
     ocupado = false
     local recebido = noctalia.json.decode(resposta.stdout or "")
     resultado = type(recebido) == "table" and recebido.estado and recebido or { estado = "erro", erro = noctalia.tr("erro.execucao") }
-    noctalia.state.set("resultado_painel", resultado)
+    if resultado.estado ~= "erro" then noctalia.state.set("resultado_painel", resultado) end
     render()
   end)
   if not aceito then
@@ -166,14 +188,40 @@ local function executar(forcar)
 end
 
 noctalia.state.watch("resultado", function(valor)
-  if type(valor) == "table" and valor.estado then resultado = valor; render() end
+  if periodo == "7" and type(valor) == "table" and valor.estado then resultado = valor; render() end
 end)
 
 function onOpen(_context)
+  periodo = "7"
   resultado = noctalia.state.get("resultado")
   render()
   if not resultado then executar(false) end
 end
 
 function onAtualizar() executar(true) end
+function onSete()
+  periodo = "7"
+  resultado = nil
+  executar(false)
+end
+function onTrinta()
+  periodo = "30"
+  resultado = nil
+  executar(false)
+end
+function onPersonalizado()
+  periodo = "custom"
+  resultado = nil
+  render()
+end
+function onInicio(valor) inicioDigitado = valor end
+function onFim(valor) fimDigitado = valor end
+function onAplicar()
+  if inicioDigitado == "" or fimDigitado == "" then
+    resultado = { estado = "erro", erro = tr("datas_obrigatorias") }
+    render()
+    return
+  end
+  executar(false)
+end
 function onFechar() panel.close() end

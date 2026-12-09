@@ -135,6 +135,20 @@ class AlertasTest(unittest.TestCase):
 
 
 class ExtracaoTest(unittest.TestCase):
+    def test_fim_de_semana_e_calendario_independente_das_batidas(self):
+        domingo = date(2026, 12, 6)
+        resposta = {"work_days": [{"time_cards": [{"date": "05/12/2026", "time": "08:00"}]}]}
+        with mock.patch.object(pontomais, "cabecalhos_autenticados", return_value={}), \
+             mock.patch.object(pontomais, "requisitar", return_value=resposta), \
+             mock.patch.object(pontomais, "consultar_dia", return_value={"jornada_min": None, "totais": {"estado": "indisponivel"}}):
+            dias = pontomais.consultar_historico({}, domingo)
+        self.assertEqual(dias[0]["dia_semana"], 6)
+        self.assertEqual(dias[0]["batidas"], [])
+        self.assertEqual(dias[1]["dia_semana"], 5)
+        self.assertEqual(dias[1]["batidas"], ["08:00"])
+        self.assertIsNone(dias[0]["trabalhado_min"])
+        self.assertIsNone(dias[1]["trabalhado_min"])
+
     def test_historico_grafico_usa_apenas_dia_processado_com_duracoes_validas(self):
         dia_processado = {"jornada_min": 480, "totais": {"estado": "oficial", "regular": "7h30", "extra": "0h30"}}
         dia_pendente = {"jornada_min": 480, "totais": {"estado": "processando"}}
@@ -241,8 +255,8 @@ class WidgetTest(unittest.TestCase):
             periodos_previstos={{entrada="08:00",saida="12:00"},{entrada="13:00",saida="17:00"}},
             trabalhado="5h00", jornada="8h00", jornada_origem="pontomais",
             totais_oficiais={estado="processando"}, alertas={}, historico={
-              {data="2026-12-09",batidas={"08:00"},totais={estado="processando"},previsto_min=480},
-              {data="2026-12-08",batidas={},totais={estado="oficial"},previsto_min=480,trabalhado_min=450}}}
+              {data="2026-12-06",dia_semana=6,batidas={},totais={estado="processando"},previsto_min=480},
+              {data="2026-12-05",dia_semana=5,batidas={"08:00"},totais={estado="oficial"},previsto_min=480,trabalhado_min=450}}}
           ui = setmetatable({}, {__index=function(_,kind)
             return function(props,children) return {kind=kind,props=props,children=children or {}} end
           end})
@@ -264,11 +278,19 @@ class WidgetTest(unittest.TestCase):
           visit(arvore)
           assert(counts.scroll==1)
           assert(counts.progress==3)
-          assert(texts["09/12"] and texts["08/12"])
+          assert(texts["06/12 · resumo.domingo"] and texts["05/12 · resumo.sabado"])
           assert(texts["08:00–12:00"] == nil)
           assert(texts["1. 08:00–12:00"])
           onAtualizar()
           assert(comando[#comando]=="--atualizar")
+          onTrinta()
+          assert(comando[#comando]=="--dias=30")
+          onPersonalizado()
+          onInicio("2026-12-01")
+          onFim("2026-12-06")
+          onAplicar()
+          assert(comando[#comando-1]=="--inicio=2026-12-01")
+          assert(comando[#comando]=="--fim=2026-12-06")
         '''.replace("PATH", '"' + caminho + '"')
         processo = subprocess.run(["lua", "-"], input=script, text=True, capture_output=True)
         self.assertEqual(processo.returncode, 0, processo.stderr)
@@ -280,11 +302,15 @@ class WidgetTest(unittest.TestCase):
           local colors = {}
           local tooltip = {}
           local opened
+          local watches = {}
+          local publicacoes = 0
           local result
           noctalia = {
             pluginDir = function() return "." end,
             getConfig = function(k) return k == "intervalo" and 60 or "8:48" end,
-            state = {get = function() return nil end, watch = function() end, set = function() end},
+            state = {get = function() return nil end,
+              watch = function(k,callback) watches[k] = callback end,
+              set = function(k) if k == "resultado" then publicacoes = publicacoes + 1 end end},
             tr = function(k) return k end,
             json = {decode = function() return result end},
             runAsync = function(_, callback) callback({stdout = "ok"}); return true end,
@@ -329,6 +355,9 @@ class WidgetTest(unittest.TestCase):
           update()
           assert(value("tooltip.alerta") == "alerta.batida_possivel")
           assert(#tooltip <= 5)
+          local antes = publicacoes
+          watches.resultado_painel(result)
+          assert(publicacoes == antes)
           onClick()
           assert(opened == "alepspizzetti/pontomais:resumo")
           assert(render(0, "+0h00") == "on_surface")
@@ -341,6 +370,28 @@ class WidgetTest(unittest.TestCase):
 
 
 class CacheTest(unittest.TestCase):
+    def test_periodo_personalizado_valida_datas_e_limite_de_30_dias(self):
+        self.assertEqual(pontomais.periodo_historico(DIA, quantidade=30), (date(2026, 11, 10), DIA, 30))
+        self.assertEqual(pontomais.periodo_historico(DIA, "2026-12-05", "2026-12-06"), (date(2026, 12, 5), date(2026, 12, 6), 2))
+        for inicio, fim in (("2026-11-01", "2026-12-09"), ("2026-12-10", "2026-12-10"),
+                            ("2026-12-09", "2026-12-08"), ("2026-02-30", "2026-12-09"),
+                            ("2026-12-01", None)):
+            with self.assertRaises(pontomais.ErroPontomais):
+                pontomais.periodo_historico(DIA, inicio, fim)
+
+    def test_historico_por_periodo_carrega_sob_demanda_e_respeita_ttl_no_refresh(self):
+        pontomais.salvar_cache({"sessao": {"token": "teste"}, "dia": DIA.isoformat(), "batidas": [],
+            "jornada_api_min": 480, "banco_min": None, "periodos": None, "totais": {"estado": "processando"},
+            "status": {}, "buscado_em": self.agora.timestamp()})
+        with mock.patch.object(pontomais, "consultar_historico", return_value=[]) as busca, \
+             mock.patch.object(pontomais, "atualizar_cache"):
+            pontomais.executar("8:48", 300, False, self.agora)
+            pontomais.executar("8:48", 300, False, self.agora, dias=30)
+            pontomais.executar("8:48", 300, True, self.agora, dias=30)
+        self.assertEqual(busca.call_count, 2)
+        busca.assert_any_call({"token": "teste"}, DIA)
+        busca.assert_any_call({"token": "teste"}, DIA, 30)
+
     def setUp(self):
         self.pasta = tempfile.TemporaryDirectory()
         ambiente = mock.patch.dict(os.environ, {"XDG_CACHE_HOME": self.pasta.name})

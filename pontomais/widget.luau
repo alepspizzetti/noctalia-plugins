@@ -65,11 +65,11 @@ local function corDe(resultado)
   return "on_surface"
 end
 
-local function mostrar(resultado)
+local function mostrar(resultado, publicar)
   barWidget.setText(resultado.barra)
   barWidget.setColor(corDe(resultado))
   barWidget.setTooltip(tooltipDe(resultado))
-  noctalia.state.set("resultado", resultado)
+  if publicar ~= false then noctalia.state.set("resultado", resultado) end
 end
 
 local function falhaDeExecucao(resposta)
@@ -107,7 +107,7 @@ noctalia.state.watch("atualizar", function(valor)
   end
 end)
 noctalia.state.watch("resultado_painel", function(resultado)
-  if type(resultado) == "table" and resultado.estado then mostrar(resultado) end
+  if type(resultado) == "table" and resultado.estado then mostrar(resultado, false) end
 end)
 noctalia.state.set("jornada_widget", jornada)
 

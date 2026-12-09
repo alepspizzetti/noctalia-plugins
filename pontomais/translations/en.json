@@ -113,10 +113,20 @@
     "banco_dia": "Daily time bank",
     "alertas": "Alerts",
     "sem_alertas": "No alerts",
-    "grafico": "Last 7 days",
+    "grafico": "Chart and history",
     "legenda": "Official worked vs planned. Missing data has no bar.",
     "escala": "Scale",
     "batidas": "Punches",
-    "sem_dados": "no data"
+    "sem_dados": "no data",
+    "sete_dias": "7 days",
+    "trinta_dias": "30 days",
+    "personalizado": "Custom",
+    "limite_periodo": "Up to 30 days, ending by today. History cached for 30 min.",
+    "inicio": "Start YYYY-MM-DD",
+    "fim": "End YYYY-MM-DD",
+    "aplicar": "Apply",
+    "datas_obrigatorias": "Enter both dates.",
+    "sabado": "Saturday (weekend)",
+    "domingo": "Sunday (weekend)"
   }
 }
