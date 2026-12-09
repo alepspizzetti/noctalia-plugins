@@ -34,6 +34,8 @@ local function linhasDoDia(resultado)
   adicionarSe(linhas, "excedente", resultado.excedente)
   adicionarSe(linhas, "saida", resultado.saida_prevista)
   table.insert(linhas, linha("jornada", resultado.jornada))
+  table.insert(linhas, linha("origem_jornada", noctalia.tr("jornada_origem." .. (resultado.jornada_origem or "configurada"))))
+  table.insert(linhas, linha("banco_horas", resultado.banco_horas or noctalia.tr("tooltip.indisponivel")))
   return linhas
 end
 
@@ -58,16 +60,22 @@ local function tooltipDe(resultado)
   return linhasDoDia(resultado)
 end
 
-local function corDe(estado)
-  if estado == "erro" then
+local function corDe(resultado)
+  if resultado.estado == "erro" then
     return "error"
   end
-  return estado == "sem_credenciais" and "primary" or "on_surface"
+  if resultado.estado == "sem_credenciais" then
+    return "primary"
+  end
+  if (resultado.restante_min or 0) < 0 and resultado.barra:sub(1, 1) == "+" then
+    return "#00ff9f"
+  end
+  return "on_surface"
 end
 
 local function mostrar(resultado)
   barWidget.setText(resultado.barra)
-  barWidget.setColor(corDe(resultado.estado))
+  barWidget.setColor(corDe(resultado))
   barWidget.setTooltip(tooltipDe(resultado))
 end
 

@@ -5,8 +5,8 @@
       "label": "Intervalo de atualização (segundos)"
     },
     "jornada": {
-      "description": "Jornada diária no formato H:MM, por exemplo 8:48.",
-      "label": "Jornada"
+      "description": "Fallback quando o Pontomais não informar a jornada de hoje. Formato H:MM, por exemplo 8:48.",
+      "label": "Jornada de fallback"
     }
   },
   "estado": {
@@ -27,9 +27,16 @@
     "excedente": "Excedente",
     "saida": "Saída prevista",
     "jornada": "Jornada",
+    "origem_jornada": "Origem da jornada",
+    "banco_horas": "Banco de horas",
+    "indisponivel": "indisponível",
     "erro": "Erro",
     "configurar": "Configurar",
     "configurar_dica": "Clique com o botão direito para cadastrar o CPF e a senha"
+  },
+  "jornada_origem": {
+    "pontomais": "Pontomais (hoje)",
+    "configurada": "configurada (fallback)"
   },
   "erro": {
     "desconhecido": "Erro desconhecido.",

@@ -1,8 +1,11 @@
 import os
+import shutil
 import stat
+import subprocess
 import tempfile
 import unittest
 from datetime import date, datetime
+from pathlib import Path
 from unittest import mock
 
 import pontomais
@@ -91,6 +94,17 @@ class CalculoTest(unittest.TestCase):
         self.assertEqual(r["restante"], "4h00")
         self.assertEqual(r["jornada"], "6h00")
 
+    def test_banco_e_separado_do_excedente_diario(self):
+        r = pontomais.calcular([momento("08:00"), momento("12:00"), momento("13:00")], momento("18:00"), JORNADA, "pontomais", -75)
+        self.assertEqual(r["excedente"], "0h12")
+        self.assertEqual(r["banco_horas"], "-1h15")
+        self.assertEqual(r["jornada_origem"], "pontomais")
+
+    def test_banco_positivo_zero_e_ausente(self):
+        for valor, esperado in ((90, "+1h30"), (0, "0h00"), (None, None)):
+            r = pontomais.calcular([], momento("09:00"), JORNADA, banco_min=valor)
+            self.assertEqual(r["banco_horas"], esperado)
+
 
 class DuracaoTest(unittest.TestCase):
     def test_formatos_aceitos(self):
@@ -110,6 +124,32 @@ class DuracaoTest(unittest.TestCase):
 
 
 class ExtracaoTest(unittest.TestCase):
+    def test_jornada_por_shift_time_em_segundos_e_periodos(self):
+        resposta = {"work_day": {"date": DIA.isoformat(), "shift_time": 31680.0, "shift_day": {"periods": [
+            {"enter_time": "08:00", "leave_time": "12:00"},
+            {"enter_time": "13:00", "leave_time": "17:48"},
+        ]}}}
+        self.assertEqual(pontomais.extrair_jornada(resposta, DIA), 528)
+        resposta["work_day"]["shift_time"] = None
+        self.assertEqual(pontomais.extrair_jornada(resposta, DIA), 528)
+
+    def test_jornada_ausente_invalida_ou_de_outro_dia(self):
+        self.assertIsNone(pontomais.extrair_jornada({}, DIA))
+        for valor in (True, "31680", 31681, float("nan"), 0):
+            self.assertIsNone(pontomais.extrair_jornada({"work_day": {"date": DIA.isoformat(), "shift_time": valor}}, DIA))
+        self.assertIsNone(pontomais.extrair_jornada({"work_day": {"date": "2026-12-08", "shift_time": 31680}}, DIA))
+        self.assertIsNone(pontomais.extrair_jornada({"work_day": {"date": DIA.isoformat(), "shift_time": 31680, "shift_day": {"periods": [{"enter_time": "08:00", "leave_time": "12:00"}]}}}, DIA))
+
+    def test_periodo_que_atravessa_meia_noite(self):
+        self.assertEqual(pontomais.minutos_dos_periodos([{"enter_time": "22:00", "leave_time": "02:00"}]), 240)
+
+    def test_banco_oficial_do_employee_em_segundos(self):
+        self.assertEqual(pontomais.extrair_banco({"employee": {"time_balance": -4500.0, "current_time_balance": 0.0}}), -75)
+        self.assertEqual(pontomais.extrair_banco({"employee": {"time_balance": 5400.0}}), 90)
+        for valor in (None, True, "5400", 5401, float("inf")):
+            self.assertIsNone(pontomais.extrair_banco({"employee": {"time_balance": valor}}))
+        self.assertIsNone(pontomais.extrair_banco({"employee": {"current_time_balance": 5400.0}}))
+
     def test_extrai_horarios_do_dia(self):
         resposta = {
             "work_days": [
@@ -130,6 +170,57 @@ class ExtracaoTest(unittest.TestCase):
         self.assertEqual(pontomais.extrair_batidas({"work_days": [{"time_cards": None}]}, DIA), [])
 
 
+class WidgetTest(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("lua"), "Lua não instalado")
+    def test_verde_apenas_para_excedente_positivo(self):
+        caminho = str(Path(__file__).with_name("widget.luau"))
+        script = '''
+          local colors = {}
+          local tooltip = {}
+          local result
+          noctalia = {
+            pluginDir = function() return "." end,
+            getConfig = function(k) return k == "intervalo" and 60 or "8:48" end,
+            state = {get = function() return nil end, watch = function() end},
+            tr = function(k) return k end,
+            json = {decode = function() return result end},
+            runAsync = function(_, callback) callback({stdout = "ok"}); return true end,
+            setUpdateInterval = function() end,
+          }
+          barWidget = {
+            setText = function() end,
+            setTooltip = function(rows) tooltip = rows end,
+            setColor = function(c) table.insert(colors, c) end,
+          }
+          dofile(PATH)
+          local function render(remaining, label)
+            result = {estado = "encerrada", barra = label, batidas = {}, trabalhado = "0h00",
+              jornada = "8h48", restante_min = remaining}
+            update()
+            return colors[#colors]
+          end
+          assert(render(-12, "+0h12") == "#00ff9f")
+          local function value(key)
+            for _, row in ipairs(tooltip) do
+              if row[1] == key then return row[2] end
+            end
+          end
+          assert(value("tooltip.banco_horas") == "tooltip.indisponivel")
+          assert(value("tooltip.origem_jornada") == "jornada_origem.configurada")
+          result.banco_horas = "+1h30"
+          result.jornada_origem = "pontomais"
+          update()
+          assert(value("tooltip.banco_horas") == "+1h30")
+          assert(value("tooltip.origem_jornada") == "jornada_origem.pontomais")
+          assert(render(0, "+0h00") == "on_surface")
+          assert(render(12, "0h12") == "on_surface")
+          print("ok")
+        '''.replace("PATH", '"' + caminho + '"')
+        processo = subprocess.run(["lua", "-"], input=script, text=True, capture_output=True)
+        self.assertEqual(processo.returncode, 0, processo.stderr)
+        self.assertEqual(processo.stdout.strip(), "ok")
+
+
 class CacheTest(unittest.TestCase):
     def setUp(self):
         self.pasta = tempfile.TemporaryDirectory()
@@ -146,11 +237,50 @@ class CacheTest(unittest.TestCase):
         self.assertEqual(pontomais.carregar_cache()["batidas"], ["08:00"])
 
     def test_usa_cache_dentro_do_ttl_sem_rede(self):
-        pontomais.salvar_cache({"dia": "2026-12-09", "batidas": ["08:00"], "buscado_em": self.agora.timestamp() - 60})
+        pontomais.salvar_cache({"dia": "2026-12-09", "batidas": ["08:00"], "jornada_api_min": None, "banco_min": None, "buscado_em": self.agora.timestamp() - 60})
         with mock.patch.object(pontomais, "obter_batidas", side_effect=AssertionError("não deveria ir à rede")):
             r = pontomais.executar("8:48", 300, False, self.agora)
         self.assertEqual(r["estado"], "trabalhando")
         self.assertEqual(r["restante"], "6h48")
+        self.assertEqual(r["jornada_origem"], "configurada")
+
+    def test_cache_antigo_forca_consulta_da_jornada(self):
+        pontomais.salvar_cache({"dia": "2026-12-09", "batidas": ["08:00"], "buscado_em": self.agora.timestamp()})
+        with mock.patch.object(pontomais, "obter_batidas", return_value=["08:00"]) as busca:
+            pontomais.executar("8:48", 300, False, self.agora)
+        busca.assert_called_once()
+
+    def test_atualizacao_usa_api_e_cacheia_jornada_e_banco_junto_com_batidas(self):
+        pontomais.salvar_cache({"sessao": {"token": "teste"}})
+        with mock.patch.object(pontomais, "obter_batidas", return_value=["08:00"]) as batidas, \
+             mock.patch.object(pontomais, "consultar_jornada", return_value=480) as jornada, \
+             mock.patch.object(pontomais, "consultar_banco", return_value=-75) as banco:
+            r = pontomais.executar("8:48", 300, False, self.agora)
+            r2 = pontomais.executar("7:00", 300, False, self.agora)
+        batidas.assert_called_once()
+        jornada.assert_called_once_with({"token": "teste"}, DIA)
+        banco.assert_called_once_with({"token": "teste"})
+        self.assertEqual(r["jornada"], "8h00")
+        self.assertEqual(r2["jornada"], "8h00")
+        self.assertEqual(r["banco_horas"], "-1h15")
+
+    def test_erro_nas_consultas_auxiliares_usa_fallback_e_banco_indisponivel(self):
+        pontomais.salvar_cache({"sessao": {"token": "teste"}})
+        with mock.patch.object(pontomais, "obter_batidas", return_value=["08:00"]), \
+             mock.patch.object(pontomais, "consultar_jornada", side_effect=pontomais.ErroRede("sem rede")), \
+             mock.patch.object(pontomais, "consultar_banco", side_effect=pontomais.ErroRede("sem rede")):
+            r = pontomais.executar("7:00", 300, False, self.agora)
+        self.assertEqual(r["jornada"], "7h00")
+        self.assertEqual(r["jornada_origem"], "configurada")
+        self.assertIsNone(r["banco_horas"])
+
+    def test_cache_de_outro_dia_nao_reusa_jornada(self):
+        pontomais.salvar_cache({"dia": "2026-12-08", "batidas": ["08:00"], "jornada_api_min": 480, "banco_min": 60, "buscado_em": self.agora.timestamp()})
+        with mock.patch.object(pontomais, "obter_batidas", return_value=[]):
+            r = pontomais.executar("8:48", 300, False, self.agora)
+        self.assertEqual(r["jornada_origem"], "configurada")
+        self.assertEqual(r["jornada"], "8h48")
+        self.assertIsNone(r["banco_horas"])
 
     def test_busca_de_novo_quando_cache_expira(self):
         pontomais.salvar_cache({"dia": "2026-12-09", "batidas": ["08:00"], "buscado_em": self.agora.timestamp() - 400})

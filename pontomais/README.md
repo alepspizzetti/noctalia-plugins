@@ -78,20 +78,22 @@ E inclua `pontomais` na lista de widgets da barra (`start`, `center` ou `end`).
 
 ## Uso
 
-- **Barra:** tempo que falta para fechar a jornada, como `2h14`. Depois de bater a jornada, mostra o excedente, como `+0h12`.
+- **Barra:** tempo que falta para fechar a jornada, como `2h14`. Depois de bater a jornada, mostra o excedente em verde, como `+0h12`. Em `+0h00`, mantém a cor normal.
 - **`--`:** nenhuma batida hoje.
 - **`!` em cor de destaque:** credenciais não cadastradas. O tooltip pede o clique direito para configurar.
 - **`!` em vermelho:** erro de login ou rede. A mensagem aparece no tooltip.
-- **Tooltip:** situação, batidas de hoje, tempo trabalhado, restante ou excedente, saída prevista e jornada.
+- **Tooltip:** situação, batidas de hoje, tempo trabalhado, restante ou excedente, saída prevista, jornada e sua origem, e Banco de horas.
 - **Clique esquerdo:** ignora o cache e consulta o Pontomais na hora.
 - **Clique direito:** abre o painel de credenciais.
 
-A barra atualiza a cada 60 segundos (configurável). A API só é consultada a cada 5 minutos ou no clique. Entre uma consulta e outra o script recalcula com as batidas guardadas, então o tempo muda minuto a minuto sem rede.
+A barra atualiza a cada 60 segundos (configurável). As batidas, a jornada de hoje e o banco de horas são consultados a cada 5 minutos ou no clique. Entre uma consulta e outra o script recalcula com os dados guardados, então o tempo muda minuto a minuto sem rede.
 
 ## Cálculo
 
 - **Trabalhado:** soma dos pares entrada/saída. Se o último par estiver aberto, conta até agora.
+- **Jornada:** consulta o dia atual em `GET /api/time_card_control/current/work_days/AAAA-MM-DD`. Usa `work_day.shift_time` em segundos, conferido com a soma de `shift_day.periods` quando presente. Se o dia ou a duração não vierem de forma confiável, usa a configuração `jornada` e mostra `configurada (fallback)` como origem. A jornada em cache só vale para a mesma data.
 - **Restante:** jornada menos trabalhado. Se der negativo, vira excedente (`+`).
+- **Banco de horas:** lê `employee.time_balance` em `GET /api/employees/current`, em segundos, com sinal positivo ou negativo. É o saldo acumulado informado pelo Pontomais, separado do excedente de hoje. Se não vier um valor válido ou a consulta falhar, o tooltip mostra `indisponível`.
 - **Saída prevista:** agora mais o restante. O almoço **não** é somado antes de ser batido: o intervalo só entra no cálculo quando já está nas batidas. Em intervalo (último par fechado), a saída prevista assume que você volta agora.
 - Depois de cumprir a jornada, a saída prevista deixa de ser exibida.
 
@@ -103,7 +105,7 @@ Configurações do widget, editadas onde o widget é configurado:
 
 | Configuração | Tipo | Padrão | Descrição |
 | --- | --- | --- | --- |
-| `jornada` | `string` | `8:48` | Jornada diária no formato `H:MM`. |
+| `jornada` | `string` | `8:48` | Fallback da jornada diária no formato `H:MM`, usado quando a API não trouxer a jornada de hoje. |
 | `intervalo` | `int` | `60` | Segundos entre atualizações da barra (15 a 600). Não muda o intervalo de 5 minutos da API. |
 
 Exemplo no `config.toml`:
@@ -127,7 +129,7 @@ python3 pontomais/pontomais.py status
 
 | Opção | Descrição |
 | --- | --- |
-| `--jornada H:MM` | Jornada diária (padrão `8:48`). |
+| `--jornada H:MM` | Fallback da jornada diária (padrão `8:48`). |
 | `--atualizar` | Ignora o cache e consulta a API. |
 | `--ttl SEGUNDOS` | Validade das batidas em cache (padrão `300`). |
 
@@ -159,3 +161,4 @@ noctalia plugins lint pontomais
 - API não oficial: se o Pontomais mudar o app web, o plugin pode quebrar.
 - Login recusado não é repetido por 5 minutos (ou até um clique), para não bloquear a conta por tentativas seguidas.
 - Considera apenas as batidas do dia atual no horário local.
+- A jornada de uma data futura, como o dia 16, só pode ser confirmada quando o Pontomais materializar o `work_day` dessa data.

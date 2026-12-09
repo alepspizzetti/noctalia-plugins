@@ -5,8 +5,8 @@
       "label": "Refresh interval (seconds)"
     },
     "jornada": {
-      "description": "Daily workload in H:MM format, for example 8:48.",
-      "label": "Workload"
+      "description": "Fallback when Pontomais does not provide today's workload. H:MM format, for example 8:48.",
+      "label": "Fallback workload"
     }
   },
   "estado": {
@@ -27,9 +27,16 @@
     "excedente": "Overtime",
     "saida": "Expected exit",
     "jornada": "Workload",
+    "origem_jornada": "Workload source",
+    "banco_horas": "Time bank",
+    "indisponivel": "unavailable",
     "erro": "Error",
     "configurar": "Setup",
     "configurar_dica": "Right-click to set your CPF and password"
+  },
+  "jornada_origem": {
+    "pontomais": "Pontomais (today)",
+    "configurada": "configured (fallback)"
   },
   "erro": {
     "desconhecido": "Unknown error.",
