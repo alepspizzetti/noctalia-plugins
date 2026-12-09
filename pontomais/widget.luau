@@ -28,14 +28,54 @@ end
 local function linhasDoDia(resultado)
   local linhas = { linha("situacao", noctalia.tr("estado." .. resultado.estado)) }
   local batidas = #resultado.batidas > 0 and table.concat(resultado.batidas, "  ") or noctalia.tr("tooltip.nenhuma")
-  table.insert(linhas, linha("batidas", batidas))
-  table.insert(linhas, linha("trabalhado", resultado.trabalhado))
+  local previstos = resultado.periodos_previstos
+  if type(previstos) == "table" and #previstos > 0 then
+    local horarios = {}
+    for _, periodo in ipairs(previstos) do
+      table.insert(horarios, periodo.entrada .. "–" .. periodo.saida)
+    end
+    table.insert(linhas, linha("previsto", table.concat(horarios, "  ")))
+  end
+  table.insert(linhas, linha("realizado", batidas))
+  table.insert(linhas, linha("trabalhado_estimado", resultado.trabalhado))
   adicionarSe(linhas, "restante", resultado.restante)
   adicionarSe(linhas, "excedente", resultado.excedente)
   adicionarSe(linhas, "saida", resultado.saida_prevista)
   table.insert(linhas, linha("jornada", resultado.jornada))
-  table.insert(linhas, linha("origem_jornada", noctalia.tr("jornada_origem." .. (resultado.jornada_origem or "configurada"))))
+  if resultado.jornada_origem == "configurada" then
+    table.insert(linhas, linha("fallback_jornada", noctalia.tr("tooltip.fallback_aviso")))
+  end
   table.insert(linhas, linha("banco_horas", resultado.banco_horas or noctalia.tr("tooltip.indisponivel")))
+  local totais = resultado.totais_oficiais or { estado = "indisponivel" }
+  if totais.estado == "oficial" then
+    table.insert(linhas, linha("totais_oficiais", noctalia.tr("tooltip.disponiveis")))
+    for _, chave in ipairs({ "regular", "extra", "faltante", "banco_dia" }) do
+      table.insert(linhas, linha(chave, totais[chave] or noctalia.tr("tooltip.indisponivel")))
+    end
+  else
+    table.insert(linhas, linha("totais_oficiais", noctalia.tr("tooltip." .. (totais.estado == "processando" and "processando" or "indisponivel"))))
+  end
+  for _, alerta in ipairs(resultado.alertas or {}) do
+    table.insert(linhas, linha("alerta", noctalia.tr("alerta." .. alerta)))
+  end
+  if type(resultado.historico) == "table" then
+    table.insert(linhas, linha("historico", noctalia.tr("tooltip.ultimos_dias")))
+    for _, dia in ipairs(resultado.historico) do
+      local resumo = #dia.batidas > 0 and table.concat(dia.batidas, " ") or noctalia.tr("tooltip.nenhuma")
+      local t = dia.totais or {}
+      if t.estado == "oficial" then
+        resumo = resumo .. " · " .. noctalia.tr("tooltip.regular_curto") .. " " .. (t.regular or "–")
+          .. " " .. noctalia.tr("tooltip.extra_curto") .. " " .. (t.extra or "–")
+          .. " " .. noctalia.tr("tooltip.faltante_curto") .. " " .. (t.faltante or "–")
+          .. " " .. noctalia.tr("tooltip.banco_curto") .. " " .. (t.banco_dia or "–")
+      else
+        resumo = resumo .. " · " .. noctalia.tr("tooltip." .. (t.estado == "processando" and "processando" or "indisponivel"))
+      end
+      table.insert(linhas, { dia.data:sub(9, 10) .. "/" .. dia.data:sub(6, 7), resumo })
+    end
+  else
+    table.insert(linhas, linha("historico", noctalia.tr("tooltip.indisponivel")))
+  end
   return linhas
 end
 

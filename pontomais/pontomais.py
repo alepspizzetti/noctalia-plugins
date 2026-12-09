@@ -19,6 +19,7 @@ ORIGEM = "https://app2.pontomais.com.br"
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0"
 TIMEOUT_REDE = 15
 TTL_PADRAO = 300
+TTL_HISTORICO = 1800
 JORNADA_PADRAO = "8:48"
 SERVICO_KEYRING = "pontomais"
 NOME_CACHE = "noctalia-pontomais"
@@ -57,6 +58,10 @@ def parse_duracao(texto):
 def formatar_duracao(minutos):
     horas, resto = divmod(abs(minutos), 60)
     return f"{horas}h{resto:02d}"
+
+
+def formatar_saldo(minutos):
+    return ("+" if minutos > 0 else "-" if minutos < 0 else "") + formatar_duracao(minutos)
 
 
 def formatar_horario(momento):
@@ -326,6 +331,38 @@ def consultar_jornada(sessao, dia):
     return extrair_jornada(resposta, dia)
 
 
+def extrair_periodos(resposta, dia):
+    work_day = resposta.get("work_day") if isinstance(resposta, dict) else None
+    if not isinstance(work_day, dict) or work_day.get("date") != dia.isoformat():
+        return None
+    shift_day = work_day.get("shift_day")
+    periodos = shift_day.get("periods") if isinstance(shift_day, dict) else None
+    duracao = minutos_dos_periodos(periodos)
+    if duracao is None:
+        return None
+    shift_time = minutos_de_segundos(work_day.get("shift_time"))
+    if shift_time is not None and shift_time != duracao:
+        return None
+    return [{"entrada": p["enter_time"], "saida": p["leave_time"]} for p in periodos]
+
+
+def extrair_totais(resposta, dia):
+    work_day = resposta.get("work_day") if isinstance(resposta, dict) else None
+    if not isinstance(work_day, dict) or work_day.get("date") != dia.isoformat():
+        return {"estado": "indisponivel"}
+    status = work_day.get("process_status")
+    if not isinstance(status, dict) or status.get("name") != "Processada":
+        return {"estado": "processando" if isinstance(status, dict) else "indisponivel"}
+    campos = {"regular": "regular_time", "extra": "extra_time", "faltante": "missing_time", "banco_dia": "time_balance"}
+    totais = {nome: minutos_de_segundos(work_day.get(chave)) for nome, chave in campos.items()}
+    return {"estado": "oficial", **{nome: (formatar_saldo(valor) if nome == "banco_dia" else formatar_duracao(valor)) if valor is not None else None for nome, valor in totais.items()}}
+
+
+def consultar_dia(sessao, dia):
+    resposta = requisitar("GET", f"/api/time_card_control/current/work_days/{dia.isoformat()}", cabecalhos_autenticados(sessao))
+    return {"jornada_min": extrair_jornada(resposta, dia), "periodos": extrair_periodos(resposta, dia), "totais": extrair_totais(resposta, dia)}
+
+
 def extrair_banco(resposta):
     employee = resposta.get("employee") if isinstance(resposta, dict) else None
     if not isinstance(employee, dict):
@@ -338,6 +375,34 @@ def consultar_banco(sessao):
     return extrair_banco(resposta)
 
 
+def extrair_status(resposta):
+    statuses = resposta.get("statuses") if isinstance(resposta, dict) else None
+    if not isinstance(statuses, dict):
+        return {}
+    campos = {"ocorrencias": "occurrences", "espelhos_pendentes": "unsigned_closing_mirrors_count"}
+    return {nome: valor for nome, chave in campos.items()
+            if isinstance((valor := statuses.get(chave)), int) and not isinstance(valor, bool) and valor > 0}
+
+
+def consultar_status(sessao, employee_id):
+    resposta = requisitar("GET", f"/api/employees/statuses/{employee_id}", cabecalhos_autenticados(sessao))
+    return extrair_status(resposta)
+
+
+def consultar_banco_e_status(sessao):
+    resposta = requisitar("GET", "/api/employees/current", cabecalhos_autenticados(sessao))
+    employee = resposta.get("employee") if isinstance(resposta, dict) else None
+    banco = extrair_banco(resposta)
+    employee_id = employee.get("id") if isinstance(employee, dict) else None
+    status = {}
+    if isinstance(employee_id, int) and not isinstance(employee_id, bool):
+        try:
+            status = consultar_status(sessao, employee_id)
+        except ErroPontomais:
+            pass
+    return banco, status
+
+
 def extrair_batidas(resposta, dia):
     horarios = []
     for dia_trabalho in resposta.get("work_days") or []:
@@ -346,6 +411,55 @@ def extrair_batidas(resposta, dia):
             if horario and cartao_do_dia(cartao, dia):
                 horarios.append(horario)
     return sorted(horarios)
+
+
+def extrair_historico_batidas(resposta, dias):
+    work_days = resposta.get("work_days") if isinstance(resposta, dict) else None
+    if not isinstance(work_days, list):
+        raise ErroRede("Histórico indisponível no Pontomais.")
+    resultado = {dia.isoformat(): [] for dia in dias}
+    for grupo in work_days:
+        if not isinstance(grupo, dict):
+            continue
+        for cartao in grupo.get("time_cards") or []:
+            if not isinstance(cartao, dict):
+                continue
+            data = cartao.get("date")
+            try:
+                data = datetime.strptime(data, "%d/%m/%Y").date().isoformat() if isinstance(data, str) and "/" in data else data
+            except ValueError:
+                continue
+            horario = cartao.get("time")
+            if data in resultado and horario_valido(horario):
+                resultado[data].append(horario)
+    return {data: sorted(batidas) for data, batidas in resultado.items()}
+
+
+def horario_valido(valor):
+    if not isinstance(valor, str) or not re.fullmatch(r"\d{2}:\d{2}", valor):
+        return False
+    try:
+        parse_horario(valor, date(2000, 1, 1))
+    except ValueError:
+        return False
+    return True
+
+
+def consultar_historico(sessao, dia):
+    dias = [dia - timedelta(days=indice) for indice in range(7)]
+    parametros = urllib.parse.urlencode({"start_date": dias[-1].isoformat(), "end_date": dia.isoformat(), "attributes": "time_cards"})
+    resposta = requisitar("GET", f"/api/time_cards/work_days/current?{parametros}", cabecalhos_autenticados(sessao))
+    batidas = extrair_historico_batidas(resposta, dias)
+    resultado = []
+    for data in dias:
+        totais = {"estado": "indisponivel"}
+        if data != dia:
+            try:
+                totais = consultar_dia(sessao, data)["totais"]
+            except ErroPontomais:
+                pass
+        resultado.append({"data": data.isoformat(), "batidas": batidas[data.isoformat()], "totais": totais})
+    return resultado
 
 
 def cartao_do_dia(cartao, dia):
@@ -365,7 +479,7 @@ def obter_batidas(cache, dia):
 
 
 def cache_vale(cache, dia, agora, ttl):
-    if cache.get("dia") != dia.isoformat() or not all(campo in cache for campo in ("batidas", "jornada_api_min", "banco_min")):
+    if cache.get("dia") != dia.isoformat() or not all(campo in cache for campo in ("batidas", "jornada_api_min", "banco_min", "periodos", "totais", "status")):
         return False
     return agora.timestamp() - cache.get("buscado_em", 0) < ttl
 
@@ -375,7 +489,7 @@ def falha_recente(cache, agora, ttl):
     return bool(falha) and agora.timestamp() - falha["em"] < ttl
 
 
-def atualizar_cache(cache, dia, agora):
+def atualizar_cache(cache, dia, agora, forcar=False):
     try:
         batidas = obter_batidas(cache, dia)
     except ErroLogin as erro:
@@ -386,16 +500,31 @@ def atualizar_cache(cache, dia, agora):
     cache.pop("falha_login", None)
     jornada_api_min = None
     banco_min = None
+    periodos = None
+    totais = {"estado": "indisponivel"}
+    status = {}
     if cache.get("sessao"):
         try:
-            jornada_api_min = consultar_jornada(cache["sessao"], dia)
+            dados_dia = consultar_dia(cache["sessao"], dia)
+            jornada_api_min = dados_dia["jornada_min"]
+            periodos = dados_dia["periodos"]
+            totais = dados_dia["totais"]
         except ErroPontomais:
             pass
         try:
-            banco_min = consultar_banco(cache["sessao"])
+            banco_min, status = consultar_banco_e_status(cache["sessao"])
         except ErroPontomais:
             pass
-    cache.update({"dia": dia.isoformat(), "batidas": batidas, "jornada_api_min": jornada_api_min, "banco_min": banco_min, "buscado_em": agora.timestamp()})
+        if forcar or cache.get("historico_dia") != dia.isoformat() or agora.timestamp() - cache.get("historico_buscado_em", 0) >= TTL_HISTORICO:
+            try:
+                cache["historico"] = consultar_historico(cache["sessao"], dia)
+                cache["historico_dia"] = dia.isoformat()
+                cache["historico_buscado_em"] = agora.timestamp()
+            except ErroPontomais:
+                cache["historico"] = None
+                cache["historico_dia"] = dia.isoformat()
+                cache["historico_buscado_em"] = agora.timestamp()
+    cache.update({"dia": dia.isoformat(), "batidas": batidas, "jornada_api_min": jornada_api_min, "banco_min": banco_min, "periodos": periodos, "totais": totais, "status": status, "buscado_em": agora.timestamp()})
     salvar_cache(cache)
 
 
@@ -404,7 +533,7 @@ def garantir_batidas(cache, dia, agora, ttl, forcar):
         return
     if not forcar and falha_recente(cache, agora, ttl):
         raise ErroLogin(cache["falha_login"]["mensagem"])
-    atualizar_cache(cache, dia, agora)
+    atualizar_cache(cache, dia, agora, forcar)
 
 
 def executar(jornada, ttl, forcar, agora=None):
@@ -417,7 +546,36 @@ def executar(jornada, ttl, forcar, agora=None):
     jornada_api_min = cache.get("jornada_api_min")
     jornada_min = jornada_api_min if jornada_api_min is not None else jornada_configurada_min
     origem = "pontomais" if jornada_api_min is not None else "configurada"
-    return calcular(batidas, agora, jornada_min, origem, cache.get("banco_min"))
+    resultado = calcular(batidas, agora, jornada_min, origem, cache.get("banco_min"))
+    resultado["periodos_previstos"] = cache.get("periodos")
+    resultado["totais_oficiais"] = cache.get("totais") or {"estado": "indisponivel"}
+    resultado["alertas"] = alertas_do_dia(batidas, agora, cache.get("periodos"), cache.get("status"))
+    resultado["historico"] = cache.get("historico") if cache.get("historico_dia") == dia.isoformat() else None
+    if isinstance(resultado["historico"], list):
+        for item in resultado["historico"]:
+            if item.get("data") == dia.isoformat():
+                item["totais"] = resultado["totais_oficiais"]
+                item["batidas"] = resultado["batidas"]
+    return resultado
+
+
+def alertas_do_dia(batidas, agora, periodos, status):
+    alertas = []
+    if isinstance(periodos, list) and periodos and len(batidas) % 2 == 1:
+        try:
+            saida = parse_horario(periodos[-1]["saida"], agora.date())
+            if saida <= parse_horario(periodos[0]["entrada"], agora.date()):
+                saida += timedelta(days=1)
+            if agora >= saida + timedelta(minutes=90):
+                alertas.append("batida_possivel")
+        except (KeyError, TypeError, ValueError):
+            pass
+    status = status if isinstance(status, dict) else {}
+    for chave in ("ocorrencias", "espelhos_pendentes"):
+        valor = status.get(chave)
+        if isinstance(valor, int) and not isinstance(valor, bool) and valor > 0:
+            alertas.append(chave)
+    return alertas
 
 
 def executar_seguro(jornada, ttl, forcar):

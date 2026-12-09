@@ -82,11 +82,11 @@ E inclua `pontomais` na lista de widgets da barra (`start`, `center` ou `end`).
 - **`--`:** nenhuma batida hoje.
 - **`!` em cor de destaque:** credenciais não cadastradas. O tooltip pede o clique direito para configurar.
 - **`!` em vermelho:** erro de login ou rede. A mensagem aparece no tooltip.
-- **Tooltip:** situação, batidas de hoje, tempo trabalhado, restante ou excedente, saída prevista, jornada e sua origem, e Banco de horas.
+- **Tooltip:** períodos previstos, batidas realizadas, estimativa local de tempo trabalhado, restante ou excedente, saída prevista, jornada, saldo acumulado do banco, totais oficiais do dia, alertas e últimos 7 dias. A origem da jornada só aparece quando entra o fallback configurado.
 - **Clique esquerdo:** ignora o cache e consulta o Pontomais na hora.
 - **Clique direito:** abre o painel de credenciais.
 
-A barra atualiza a cada 60 segundos (configurável). As batidas, a jornada de hoje e o banco de horas são consultados a cada 5 minutos ou no clique. Entre uma consulta e outra o script recalcula com os dados guardados, então o tempo muda minuto a minuto sem rede.
+A barra atualiza a cada 60 segundos (configurável). As batidas, a jornada de hoje, os totais e o banco de horas são consultados a cada 5 minutos ou no clique. O histórico de 7 dias é consultado a cada 30 minutos ou no clique, pois usa um GET para as batidas e até 6 GETs para os totais de cada data anterior. Entre consultas, a estimativa da barra continua mudando minuto a minuto sem rede.
 
 ## Cálculo
 
@@ -94,6 +94,10 @@ A barra atualiza a cada 60 segundos (configurável). As batidas, a jornada de ho
 - **Jornada:** consulta o dia atual em `GET /api/time_card_control/current/work_days/AAAA-MM-DD`. Usa `work_day.shift_time` em segundos, conferido com a soma de `shift_day.periods` quando presente. Se o dia ou a duração não vierem de forma confiável, usa a configuração `jornada` e mostra `configurada (fallback)` como origem. A jornada em cache só vale para a mesma data.
 - **Restante:** jornada menos trabalhado. Se der negativo, vira excedente (`+`).
 - **Banco de horas:** lê `employee.time_balance` em `GET /api/employees/current`, em segundos, com sinal positivo ou negativo. É o saldo acumulado informado pelo Pontomais, separado do excedente de hoje. Se não vier um valor válido ou a consulta falhar, o tooltip mostra `indisponível`.
+- **Previsto x realizado:** mostra os períodos de `work_day.shift_day.periods` somente quando a data e todos os horários são válidos. Se `work_day` ou `periods` vier nulo, mostra somente as batidas reais, sem inventar período.
+- **Totais oficiais:** mostra `regular_time`, `extra_time`, `missing_time` e `time_balance` do `work_day` somente quando `process_status.name` é `Processada`. Enquanto o dia não está processado, mostra `aguardando processamento`; se a consulta ou o campo falhar, mostra `indisponível`. A contribuição ao banco do dia é diferente do saldo acumulado em `employee.time_balance` e da estimativa de excedente da barra.
+- **Alertas:** uma batida de saída ainda aberta gera aviso de possível esquecimento somente 90 minutos após a última saída planejada. Ocorrências e espelhos pendentes são avisados somente quando `GET /api/employees/statuses/{id}` retorna `occurrences` ou `unsigned_closing_mirrors_count` como inteiros positivos; a ausência de campo ou erro de consulta não gera aviso.
+- **Histórico:** `GET /api/time_cards/work_days/current` com recorte de 7 dias fornece batidas por data; os totais vêm do `GET /api/time_card_control/current/work_days/AAAA-MM-DD` de cada dia anterior. Um dia sem processamento não recebe totais estimados.
 - **Saída prevista:** agora mais o restante. O almoço **não** é somado antes de ser batido: o intervalo só entra no cálculo quando já está nas batidas. Em intervalo (último par fechado), a saída prevista assume que você volta agora.
 - Depois de cumprir a jornada, a saída prevista deixa de ser exibida.
 
@@ -160,5 +164,6 @@ noctalia plugins lint pontomais
 
 - API não oficial: se o Pontomais mudar o app web, o plugin pode quebrar.
 - Login recusado não é repetido por 5 minutos (ou até um clique), para não bloquear a conta por tentativas seguidas.
-- Considera apenas as batidas do dia atual no horário local.
+- A barra considera as batidas do dia atual no horário local; o tooltip mostra também os últimos 7 dias.
+- O aviso de batida esquecida é uma possibilidade, não uma inconsistência confirmada; jornadas flexíveis ou horas extras podem manter a batida aberta após a saída planejada.
 - A jornada de uma data futura, como o dia 16, só pode ser confirmada quando o Pontomais materializar o `work_day` dessa data.

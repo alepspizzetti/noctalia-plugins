@@ -21,6 +21,9 @@
   "tooltip": {
     "situacao": "Situação",
     "batidas": "Batidas",
+    "previsto": "Previsto",
+    "realizado": "Realizado",
+    "trabalhado_estimado": "Trabalhado (estimado)",
     "nenhuma": "nenhuma",
     "trabalhado": "Trabalhado",
     "restante": "Restante",
@@ -28,6 +31,22 @@
     "saida": "Saída prevista",
     "jornada": "Jornada",
     "origem_jornada": "Origem da jornada",
+    "fallback_jornada": "Aviso",
+    "fallback_aviso": "Jornada configurada (fallback)",
+    "totais_oficiais": "Totais Pontomais",
+    "disponiveis": "processados",
+    "processando": "aguardando processamento",
+    "regular": "Horas regulares",
+    "extra": "Horas extras",
+    "faltante": "Horas faltantes",
+    "banco_dia": "Banco do dia",
+    "alerta": "Atenção",
+    "historico": "Histórico",
+    "ultimos_dias": "Últimos 7 dias",
+    "regular_curto": "R",
+    "extra_curto": "E",
+    "faltante_curto": "F",
+    "banco_curto": "B",
     "banco_horas": "Banco de horas",
     "indisponivel": "indisponível",
     "erro": "Erro",
@@ -37,6 +56,11 @@
   "jornada_origem": {
     "pontomais": "Pontomais (hoje)",
     "configurada": "configurada (fallback)"
+  },
+  "alerta": {
+    "batida_possivel": "Possível batida de saída esquecida",
+    "ocorrencias": "Há ocorrências no Pontomais",
+    "espelhos_pendentes": "Há espelhos pendentes de assinatura"
   },
   "erro": {
     "desconhecido": "Erro desconhecido.",

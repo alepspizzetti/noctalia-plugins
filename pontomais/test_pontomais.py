@@ -123,7 +123,51 @@ class DuracaoTest(unittest.TestCase):
         self.assertEqual(pontomais.formatar_duracao(-12), "0h12")
 
 
+class AlertasTest(unittest.TestCase):
+    def test_alerta_apos_saida_plausivel_com_batida_aberta(self):
+        periodos = [{"entrada": "08:00", "saida": "12:00"}, {"entrada": "13:00", "saida": "17:48"}]
+        batidas = [momento("08:00"), momento("12:00"), momento("13:00")]
+        self.assertEqual(pontomais.alertas_do_dia(batidas, momento("18:30"), periodos, {}), [])
+        self.assertEqual(pontomais.alertas_do_dia(batidas, momento("19:18"), periodos, {}), ["batida_possivel"])
+        self.assertEqual(pontomais.alertas_do_dia(batidas[:-1], momento("19:18"), periodos, {}), [])
+        self.assertEqual(pontomais.alertas_do_dia(batidas, momento("19:18"), None, {}), [])
+
+
+
 class ExtracaoTest(unittest.TestCase):
+    def test_periodos_e_totais_oficiais_processados(self):
+        resposta = {"work_day": {"date": DIA.isoformat(), "shift_day": {"periods": [
+            {"enter_time": "08:00", "leave_time": "12:00"},
+            {"enter_time": "13:00", "leave_time": "17:48"},
+        ]}, "process_status": {"id": 1, "name": "Processada"},
+            "regular_time": 31680.0, "extra_time": 3600.0, "missing_time": 0.0, "time_balance": -1800.0}}
+        self.assertEqual(pontomais.extrair_periodos(resposta, DIA), [
+            {"entrada": "08:00", "saida": "12:00"}, {"entrada": "13:00", "saida": "17:48"}])
+        self.assertEqual(pontomais.extrair_totais(resposta, DIA), {"estado": "oficial", "regular": "8h48", "extra": "1h00", "faltante": "0h00", "banco_dia": "-0h30"})
+        resposta["work_day"]["process_status"] = {"id": 2, "name": "Não processada"}
+        self.assertEqual(pontomais.extrair_totais(resposta, DIA), {"estado": "processando"})
+        resposta["work_day"]["shift_day"]["periods"] = None
+        self.assertIsNone(pontomais.extrair_periodos(resposta, DIA))
+        resposta["work_day"] = None
+        self.assertEqual(pontomais.extrair_totais(resposta, DIA), {"estado": "indisponivel"})
+
+    def test_status_so_alerta_contagens_positivas_confirmadas(self):
+        self.assertEqual(pontomais.extrair_status({"statuses": {"occurrences": 2, "unsigned_closing_mirrors_count": 1}}), {"ocorrencias": 2, "espelhos_pendentes": 1})
+        self.assertEqual(pontomais.extrair_status({"statuses": {"occurrences": None, "unsigned_closing_mirrors_count": False}}), {})
+
+    def test_historico_recorta_datas_e_ignora_cartoes_sem_data(self):
+        dias = [DIA, date(2026, 12, 8)]
+        resposta = {"work_days": [{"time_cards": [
+            {"date": "09/12/2026", "time": "08:00"},
+            {"date": "08/12/2026", "time": "17:00"},
+            {"date": "07/12/2026", "time": "08:00"},
+            {"time": "12:00"},
+            {"date": "09/12/2026", "time": "25:00"},
+        ]}]}
+        self.assertEqual(pontomais.extrair_historico_batidas(resposta, dias), {"2026-12-09": ["08:00"], "2026-12-08": ["17:00"]})
+        with self.assertRaises(pontomais.ErroRede):
+            pontomais.extrair_historico_batidas({}, dias)
+
     def test_jornada_por_shift_time_em_segundos_e_periodos(self):
         resposta = {"work_day": {"date": DIA.isoformat(), "shift_time": 31680.0, "shift_day": {"periods": [
             {"enter_time": "08:00", "leave_time": "12:00"},
@@ -195,7 +239,7 @@ class WidgetTest(unittest.TestCase):
           dofile(PATH)
           local function render(remaining, label)
             result = {estado = "encerrada", barra = label, batidas = {}, trabalhado = "0h00",
-              jornada = "8h48", restante_min = remaining}
+              jornada = "8h48", jornada_origem = "configurada", restante_min = remaining}
             update()
             return colors[#colors]
           end
@@ -206,12 +250,20 @@ class WidgetTest(unittest.TestCase):
             end
           end
           assert(value("tooltip.banco_horas") == "tooltip.indisponivel")
-          assert(value("tooltip.origem_jornada") == "jornada_origem.configurada")
+          assert(value("tooltip.fallback_jornada") == "tooltip.fallback_aviso")
           result.banco_horas = "+1h30"
           result.jornada_origem = "pontomais"
           update()
           assert(value("tooltip.banco_horas") == "+1h30")
-          assert(value("tooltip.origem_jornada") == "jornada_origem.pontomais")
+          assert(value("tooltip.fallback_jornada") == nil)
+          result.periodos_previstos = {{entrada = "08:00", saida = "12:00"}}
+          result.totais_oficiais = {estado = "oficial", regular = "8h00", extra = "0h00", faltante = "0h00", banco_dia = "+0h00"}
+          result.historico = {{data = "2026-12-09", batidas = {"08:00", "12:00"}, totais = result.totais_oficiais}}
+          update()
+          assert(value("tooltip.previsto") == "08:00–12:00")
+          assert(value("tooltip.realizado") == "tooltip.nenhuma")
+          assert(value("tooltip.regular") == "8h00")
+          assert(value("09/12") ~= nil)
           assert(render(0, "+0h00") == "on_surface")
           assert(render(12, "0h12") == "on_surface")
           print("ok")
@@ -237,7 +289,7 @@ class CacheTest(unittest.TestCase):
         self.assertEqual(pontomais.carregar_cache()["batidas"], ["08:00"])
 
     def test_usa_cache_dentro_do_ttl_sem_rede(self):
-        pontomais.salvar_cache({"dia": "2026-12-09", "batidas": ["08:00"], "jornada_api_min": None, "banco_min": None, "buscado_em": self.agora.timestamp() - 60})
+        pontomais.salvar_cache({"dia": "2026-12-09", "batidas": ["08:00"], "jornada_api_min": None, "banco_min": None, "periodos": None, "totais": {"estado": "indisponivel"}, "status": {}, "buscado_em": self.agora.timestamp() - 60})
         with mock.patch.object(pontomais, "obter_batidas", side_effect=AssertionError("não deveria ir à rede")):
             r = pontomais.executar("8:48", 300, False, self.agora)
         self.assertEqual(r["estado"], "trabalhando")
@@ -253,13 +305,15 @@ class CacheTest(unittest.TestCase):
     def test_atualizacao_usa_api_e_cacheia_jornada_e_banco_junto_com_batidas(self):
         pontomais.salvar_cache({"sessao": {"token": "teste"}})
         with mock.patch.object(pontomais, "obter_batidas", return_value=["08:00"]) as batidas, \
-             mock.patch.object(pontomais, "consultar_jornada", return_value=480) as jornada, \
-             mock.patch.object(pontomais, "consultar_banco", return_value=-75) as banco:
+             mock.patch.object(pontomais, "consultar_dia", return_value={"jornada_min": 480, "periodos": None, "totais": {"estado": "oficial"}}) as jornada, \
+             mock.patch.object(pontomais, "consultar_banco_e_status", return_value=(-75, {})) as banco, \
+             mock.patch.object(pontomais, "consultar_historico", return_value=[]) as historico:
             r = pontomais.executar("8:48", 300, False, self.agora)
             r2 = pontomais.executar("7:00", 300, False, self.agora)
         batidas.assert_called_once()
         jornada.assert_called_once_with({"token": "teste"}, DIA)
         banco.assert_called_once_with({"token": "teste"})
+        historico.assert_called_once()
         self.assertEqual(r["jornada"], "8h00")
         self.assertEqual(r2["jornada"], "8h00")
         self.assertEqual(r["banco_horas"], "-1h15")
@@ -267,8 +321,9 @@ class CacheTest(unittest.TestCase):
     def test_erro_nas_consultas_auxiliares_usa_fallback_e_banco_indisponivel(self):
         pontomais.salvar_cache({"sessao": {"token": "teste"}})
         with mock.patch.object(pontomais, "obter_batidas", return_value=["08:00"]), \
-             mock.patch.object(pontomais, "consultar_jornada", side_effect=pontomais.ErroRede("sem rede")), \
-             mock.patch.object(pontomais, "consultar_banco", side_effect=pontomais.ErroRede("sem rede")):
+             mock.patch.object(pontomais, "consultar_dia", side_effect=pontomais.ErroRede("sem rede")), \
+             mock.patch.object(pontomais, "consultar_banco_e_status", side_effect=pontomais.ErroRede("sem rede")), \
+             mock.patch.object(pontomais, "consultar_historico", side_effect=pontomais.ErroRede("sem rede")):
             r = pontomais.executar("7:00", 300, False, self.agora)
         self.assertEqual(r["jornada"], "7h00")
         self.assertEqual(r["jornada_origem"], "configurada")

@@ -21,6 +21,9 @@
   "tooltip": {
     "situacao": "Status",
     "batidas": "Punches",
+    "previsto": "Planned",
+    "realizado": "Recorded",
+    "trabalhado_estimado": "Worked (estimate)",
     "nenhuma": "none",
     "trabalhado": "Worked",
     "restante": "Remaining",
@@ -28,6 +31,22 @@
     "saida": "Expected exit",
     "jornada": "Workload",
     "origem_jornada": "Workload source",
+    "fallback_jornada": "Notice",
+    "fallback_aviso": "Configured workload (fallback)",
+    "totais_oficiais": "Pontomais totals",
+    "disponiveis": "processed",
+    "processando": "awaiting processing",
+    "regular": "Regular hours",
+    "extra": "Extra hours",
+    "faltante": "Missing hours",
+    "banco_dia": "Daily time bank",
+    "alerta": "Attention",
+    "historico": "History",
+    "ultimos_dias": "Last 7 days",
+    "regular_curto": "R",
+    "extra_curto": "E",
+    "faltante_curto": "M",
+    "banco_curto": "B",
     "banco_horas": "Time bank",
     "indisponivel": "unavailable",
     "erro": "Error",
@@ -37,6 +56,11 @@
   "jornada_origem": {
     "pontomais": "Pontomais (today)",
     "configurada": "configured (fallback)"
+  },
+  "alerta": {
+    "batida_possivel": "Possible forgotten clock-out",
+    "ocorrencias": "Pontomais has occurrences",
+    "espelhos_pendentes": "Time card mirrors awaiting signature"
   },
   "erro": {
     "desconhecido": "Unknown error.",
