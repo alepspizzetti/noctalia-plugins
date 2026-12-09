@@ -179,7 +179,7 @@ local function executar(forcar)
     resultado = type(recebido) == "table" and recebido.estado and recebido or { estado = "erro", erro = noctalia.tr("erro.execucao") }
     if resultado.estado ~= "erro" then noctalia.state.set("resultado_painel", resultado) end
     render()
-  end)
+  end, 60000)
   if not aceito then
     ocupado = false
     resultado = { estado = "erro", erro = noctalia.tr("erro.python") }

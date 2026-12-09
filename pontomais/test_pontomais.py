@@ -247,6 +247,79 @@ class ExtracaoTest(unittest.TestCase):
 
 class WidgetTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("lua"), "Lua não instalado")
+    def test_barra_mostra_horario_quando_historico_frio_excede_timeout_padrao(self):
+        caminho = str(Path(__file__).with_name("widget.luau"))
+        script = '''
+          local texto
+          local resultado = {estado="trabalhando", barra="2h14", restante_min=134,
+            batidas={}, alertas={}, banco_horas="indisponível"}
+          noctalia = {
+            pluginDir=function() return "." end,
+            getConfig=function(k) return k == "intervalo" and 60 or "8:48" end,
+            tr=function(k) return k end,
+            state={get=function() return nil end, watch=function() end, set=function() end},
+            json={decode=function(s) return s == "ok" and resultado or nil end},
+            runAsync=function(_, callback, timeout)
+              if (timeout or 5000) < 6000 then
+                callback({exitCode=143, stdout="", stderr="", timedOut=true,
+                  stdoutTruncated=false, stderrTruncated=false})
+              else
+                callback({exitCode=0, stdout="ok", stderr="", timedOut=false,
+                  stdoutTruncated=false, stderrTruncated=false})
+              end
+              return true
+            end,
+            setUpdateInterval=function() end,
+          }
+          barWidget={setText=function(value) texto=value end,
+            setColor=function() end, setTooltip=function() end}
+          dofile(PATH)
+          update()
+          assert(texto == "2h14", "barra ficou em " .. tostring(texto))
+        '''.replace("PATH", '"' + caminho + '"')
+        processo = subprocess.run(["lua", "-"], input=script, text=True, capture_output=True)
+        self.assertEqual(processo.returncode, 0, processo.stderr)
+
+    @unittest.skipUnless(shutil.which("lua"), "Lua não instalado")
+    def test_resumo_de_30_dias_publica_resultado_apos_consulta_lenta(self):
+        caminho = str(Path(__file__).with_name("resumo.luau"))
+        script = '''
+          local publicado
+          local resultado={estado="trabalhando", barra="2h14", batidas={},
+            trabalhado="6h34", jornada="8h48", jornada_origem="pontomais",
+            banco_horas="indisponível", alertas={}, historico={},
+            totais_oficiais={estado="indisponivel"}}
+          ui=setmetatable({}, {__index=function(_,kind)
+            return function(props,children) return {kind=kind,props=props,children=children or {}} end
+          end})
+          noctalia={pluginDir=function() return "." end, tr=function(k) return k end,
+            state={get=function() return nil end, watch=function() end,
+              set=function(k,v) if k=="resultado_painel" then publicado=v.estado end end},
+            json={decode=function(s) return s=="ok" and resultado or nil end},
+            runAsync=function(argv,callback,timeout)
+              local days30=false
+              for _,v in ipairs(argv) do if v=="--dias=30" then days30=true end end
+              local needed=days30 and 25000 or 6000
+              if (timeout or 5000) < needed then
+                callback({exitCode=143,stdout="",stderr="",timedOut=true,
+                  stdoutTruncated=false,stderrTruncated=false})
+              else
+                callback({exitCode=0,stdout="ok",stderr="",timedOut=false,
+                  stdoutTruncated=false,stderrTruncated=false})
+              end
+              return true
+            end}
+          panel={render=function() end, close=function() end}
+          dofile(PATH)
+          onOpen()
+          publicado=nil
+          onTrinta()
+          assert(publicado=="trabalhando", "resultado de 30 dias não foi publicado")
+        '''.replace("PATH", '"' + caminho + '"')
+        processo = subprocess.run(["lua", "-"], input=script, text=True, capture_output=True)
+        self.assertEqual(processo.returncode, 0, processo.stderr)
+
+    @unittest.skipUnless(shutil.which("lua"), "Lua não instalado")
     def test_painel_tem_scroll_barras_apenas_para_dados_presentes_e_atualizacao_manual(self):
         caminho = str(Path(__file__).with_name("resumo.luau"))
         script = '''

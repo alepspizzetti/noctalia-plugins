@@ -93,7 +93,7 @@ local function atualizar(forcar)
   local aceito = noctalia.runAsync(comando(forcar), function(resposta)
     busy = false
     mostrar(interpretar(resposta))
-  end)
+  end, 60000)
   if not aceito then
     busy = false
     mostrar(falhaDeExecucao({ stderr = noctalia.tr("erro.python") }))
