@@ -40,14 +40,24 @@ local function linhasDoDia(resultado)
   if resultado.desatualizado then
     table.insert(linhas, linha("sincronizacao", i18n.tr("tooltip.desatualizado") .. " · " .. (resultado.ultima_sincronizacao or "?")))
   end
-  if resultado.restante then table.insert(linhas, linha("restante", resultado.restante)) end
-  if resultado.excedente then table.insert(linhas, linha("excedente", resultado.excedente)) end
-  if resultado.saida_prevista then table.insert(linhas, linha("saida", resultado.saida_prevista)) end
+  local batidas = resultado.batidas or {}
+  if #batidas > 0 then
+    local exibidas = {}
+    for indice = 1, math.min(#batidas, 4) do table.insert(exibidas, batidas[indice]) end
+    local sufixo = #batidas > 4 and (" · +" .. tostring(#batidas - 4) .. " " .. i18n.tr("tooltip.mais_batidas")) or ""
+    table.insert(linhas, linha("batidas_hoje", table.concat(exibidas, " · ") .. sufixo))
+  else
+    table.insert(linhas, linha("batidas_hoje", i18n.tr("tooltip.nenhuma")))
+  end
+  local tempo = resultado.excedente or resultado.restante
+  if tempo then
+    table.insert(linhas, linha(resultado.excedente and "excedente" or "restante", tempo .. (resultado.saida_prevista and (" · " .. i18n.tr("tooltip.saida") .. " " .. resultado.saida_prevista) or "")))
+  elseif resultado.saida_prevista then
+    table.insert(linhas, linha("saida", resultado.saida_prevista))
+  end
   table.insert(linhas, linha("banco_horas", resultado.banco_horas or i18n.tr("tooltip.indisponivel")))
-  local alerta = (resultado.alertas or {})[1]
-  if alerta then table.insert(linhas, linha("alerta", i18n.tr("alerta." .. alerta))) end
-  local erroAlerta = (resultado.erros_alertas or {})[1]
-  if erroAlerta then table.insert(linhas, linha("alerta", erroAlerta)) end
+  local quantidade = #(resultado.alertas or {}) + #(resultado.avisos_painel or {})
+  table.insert(linhas, linha("notificacoes", quantidade > 0 and tostring(quantidade) or i18n.tr("tooltip.nenhuma")))
   return linhas
 end
 

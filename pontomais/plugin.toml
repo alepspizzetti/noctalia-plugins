@@ -76,8 +76,8 @@ dismiss_on_outside_click = false
 [[panel]]
 id = "resumo"
 entry = "resumo.luau"
-width = 440
-height = 600
+width = 720
+height = 720
 placement = "floating"
 position = "auto"
 open_near_click = true

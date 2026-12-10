@@ -23,6 +23,21 @@ def resultado(batidas, agora):
 
 
 class CalculoTest(unittest.TestCase):
+    def test_insights_excluem_parciais_ausencias_e_incluem_fim_de_semana_trabalhado(self):
+        completo = lambda data, batidas, horas: {
+            "data": data, "batidas": batidas, "trabalhado_min": horas,
+            "totais": {"estado": "oficial"}}
+        dias = [
+            completo("2026-12-07", ["08:00", "12:00", "13:00", "17:00"], 480),
+            completo("2026-12-06", ["10:00", "14:00"], 240),
+            completo("2026-12-08", ["08:00", "12:00", "13:00"], 420),
+            completo("2026-12-09", [], 0),
+            {**completo("2026-12-10", ["09:00", "17:00"], 480), "totais": {"estado": "processando"}},
+        ]
+        self.assertEqual(pontomais.calcular_insights(dias), {
+            "dias": 2, "entrada": "09:00", "saida": "15:30", "horas": "6h00"})
+        self.assertEqual(pontomais.calcular_insights(dias[2:]), {"dias": 0})
+
     def test_nenhuma_batida(self):
         r = resultado([], "09:00")
         self.assertEqual(r["estado"], "sem_batidas")
@@ -366,8 +381,8 @@ class WidgetTest(unittest.TestCase):
           visit(arvore)
           assert(counts.scroll==1)
           assert(arvore.props.flexGrow==1, "a coluna raiz deve caber na altura do painel")
-          assert(arvore.children[3].kind=="scroll" and arvore.children[3].props.flexGrow==1,
-            "o historico deve receber apenas o espaco restante")
+          assert(arvore.children[2].kind=="scroll" and arvore.children[2].props.flexGrow==1,
+            "o conteudo deve receber apenas o espaco restante")
           assert(counts.progress==3)
           assert(texts["06/12 · resumo.domingo"] and texts["05/12 · resumo.sabado"])
           assert(texts["08:00–12:00"] == nil)
@@ -376,6 +391,11 @@ class WidgetTest(unittest.TestCase):
             assert(texts[batida], "batida individual ausente: " .. batida)
           end
           assert(texts["resumo.offline 13:00"])
+          assert(texts["resumo.grafico"] and texts["resumo.batidas_hoje"])
+          assert(not texts["resumo.resumo_periodo"])
+          onDetalhes()
+          texts={}
+          visit(arvore)
           assert(texts["resumo.resumo_periodo"] and texts["resumo.evolucao_banco"])
           assert(texts["resumo.lacuna: 1"])
           onAtualizar()
@@ -456,6 +476,12 @@ class WidgetTest(unittest.TestCase):
           update()
           assert(value("tooltip.banco_horas") == "+1h30")
           assert(value("tooltip.fallback_jornada") == nil)
+          result.batidas = {"08:00", "12:00", "13:00", "15:00", "15:15", "18:00"}
+          result.restante = "0h30"
+          result.saida_prevista = "18:30"
+          update()
+          assert(value("tooltip.batidas_hoje") == "08:00 · 12:00 · 13:00 · 15:00 · +2 tooltip.mais_batidas")
+          assert(value("tooltip.restante") == "0h30 · tooltip.saida 18:30")
           result.periodos_previstos = {{entrada = "08:00", saida = "12:00"}}
           result.totais_oficiais = {estado = "oficial", regular = "8h00", extra = "0h00", faltante = "0h00", banco_dia = "+0h00"}
           result.historico = {{data = "2026-12-09", batidas = {"08:00", "12:00"}, totais = result.totais_oficiais}}
@@ -464,11 +490,11 @@ class WidgetTest(unittest.TestCase):
           assert(value("tooltip.realizado") == nil)
           assert(value("tooltip.regular") == nil)
           assert(value("09/12") == nil)
-          assert(#tooltip <= 5)
+          assert(#tooltip <= 6)
           result.alertas = {"batida_possivel", "ocorrencias"}
           update()
-          assert(value("tooltip.alerta") == "alerta.batida_possivel")
-          assert(#tooltip <= 5)
+          assert(value("tooltip.notificacoes") == "2")
+          assert(#tooltip <= 6)
           local antes = publicacoes
           watches.resultado_painel(result)
           assert(publicacoes == antes)

@@ -683,6 +683,32 @@ def consultar_historico(sessao, dia, quantidade=7):
     return resultado
 
 
+def calcular_insights(dias):
+    """Médias de dias processados com jornada e batidas completas no período."""
+    validos = []
+    for item in dias or []:
+        batidas = item.get("batidas")
+        minutos = item.get("trabalhado_min")
+        if ((item.get("totais") or {}).get("estado") != "oficial" or
+                not isinstance(minutos, int) or minutos < 0 or
+                not isinstance(batidas, list) or len(batidas) < 2 or len(batidas) % 2 or
+                not all(horario_valido(valor) for valor in batidas)):
+            continue
+        horarios = [int(valor[:2]) * 60 + int(valor[3:]) for valor in batidas]
+        if any(saida <= entrada for entrada, saida in zip(horarios[::2], horarios[1::2])):
+            continue
+        validos.append((horarios[0], horarios[-1], minutos))
+    if not validos:
+        return {"dias": 0}
+    quantidade = len(validos)
+    def horario(m):
+        return f"{m // 60:02d}:{m % 60:02d}"
+    return {"dias": quantidade,
+            "entrada": horario(round(sum(v[0] for v in validos) / quantidade)),
+            "saida": horario(round(sum(v[1] for v in validos) / quantidade)),
+            "horas": formatar_duracao(round(sum(v[2] for v in validos) / quantidade))}
+
+
 def cartao_do_dia(cartao, dia):
     data = cartao.get("date")
     return not data or data in (dia.isoformat(), dia.strftime("%d/%m/%Y"))
@@ -1097,6 +1123,7 @@ def executar(jornada, ttl, forcar, agora=None, inicio=None, fim=None, dias=7,
                 if totais["estado"] == "oficial" and totais.get("regular") is not None and totais.get("extra") is not None:
                     item["trabalhado_min"] = parse_duracao(totais["regular"]) + parse_duracao(totais["extra"])
     resultado["resumo_periodo"] = resumir_periodo(resultado["historico"])
+    resultado["insights"] = calcular_insights(resultado["historico"])
     resultado["historico_desatualizado"] = bool(offline or historico_desatualizado(cache, inicio_historico, fim_historico, agora))
     resultado["evolucao_banco"] = exibir_evolucao(cache)
     resultado["erros_alertas"] = erros_alertas
