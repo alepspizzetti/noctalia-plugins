@@ -274,7 +274,7 @@ class WidgetTest(unittest.TestCase):
           }
           barWidget={setText=function(value) texto=value end,
             setColor=function() end, setTooltip=function() end}
-          package.preload["./i18n.luau"]=function() return {tr=noctalia.tr, trp=noctalia.trp} end
+          package.preload["./i18n.luau"]=function() return {tr=noctalia.tr, trp=noctalia.trp, backendIdioma="pt-BR"} end
           dofile(PATH)
           update()
           assert(texto == "2h14", "barra ficou em " .. tostring(texto))
@@ -312,7 +312,7 @@ class WidgetTest(unittest.TestCase):
               return true
             end}
           panel={render=function() end, close=function() end}
-          package.preload["./i18n.luau"]=function() return {tr=noctalia.tr, trp=noctalia.trp} end
+          package.preload["./i18n.luau"]=function() return {tr=noctalia.tr, trp=noctalia.trp, backendIdioma="pt-BR"} end
           dofile(PATH)
           onOpen()
           publicado=nil
@@ -346,7 +346,7 @@ class WidgetTest(unittest.TestCase):
             json={decode=function() return dados end},
             runAsync=function(argv,callback) comando=argv; callback({stdout="ok"}); return true end}
           panel = {render=function(tree) arvore=tree end,close=function() end}
-          package.preload["./i18n.luau"]=function() return {tr=noctalia.tr, trp=noctalia.trp} end
+          package.preload["./i18n.luau"]=function() return {tr=noctalia.tr, trp=noctalia.trp, backendIdioma="pt-BR"} end
           dofile(PATH)
           onOpen()
           local counts = {}
@@ -410,7 +410,7 @@ class WidgetTest(unittest.TestCase):
             setTooltip = function(rows) tooltip = rows end,
             setColor = function(c) table.insert(colors, c) end,
           }
-          package.preload["./i18n.luau"]=function() return {tr=noctalia.tr, trp=noctalia.trp} end
+          package.preload["./i18n.luau"]=function() return {tr=noctalia.tr, trp=noctalia.trp, backendIdioma="pt-BR"} end
           dofile(PATH)
           local function render(remaining, label, state)
             result = {estado = state or "encerrada", barra = label, batidas = {}, trabalhado = "0h00",

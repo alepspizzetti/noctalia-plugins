@@ -19,6 +19,7 @@ local ultimoAviso = noctalia.state.get("atualizar")
 
 local function comando(forcar, somenteCache)
   local argv = { "python3", SCRIPT, "--jornada", jornada }
+  table.insert(argv, "--idioma=" .. i18n.backendIdioma)
   table.insert(argv, "--ttl=" .. tostring(preferencias.sincronizacao_min * 60))
   table.insert(argv, "--lembretes=" .. tostring(preferencias.lembretes))
   table.insert(argv, "--antecedencia=" .. tostring(preferencias.antecedencia))

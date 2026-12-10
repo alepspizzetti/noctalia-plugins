@@ -14,6 +14,7 @@
       "label": "Fallback workload"
     }
   },
+  "backend": {"idioma": "en"},
   "estado": {
     "sem_batidas": "No punches today",
     "trabalhando": "Working",

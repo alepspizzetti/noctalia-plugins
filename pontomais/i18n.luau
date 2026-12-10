@@ -1,13 +1,15 @@
 --!nonstrict
 local idioma = noctalia.getConfig("idioma")
 if idioma ~= "en" and idioma ~= "pt-BR" then
-  return { tr = noctalia.tr, trp = noctalia.trp }
+  local efetivo = noctalia.tr("backend.idioma")
+  return { tr = noctalia.tr, trp = noctalia.trp,
+    backendIdioma = efetivo == "pt-BR" and "pt-BR" or "en" }
 end
 
 local bruto = noctalia.readFile(noctalia.pluginDir() .. "/translations/" .. idioma .. ".json")
 local mensagens = bruto and noctalia.json.decode(bruto) or nil
 if type(mensagens) ~= "table" then
-  return { tr = noctalia.tr, trp = noctalia.trp }
+  return { tr = noctalia.tr, trp = noctalia.trp, backendIdioma = idioma }
 end
 
 local function buscar(chave)
@@ -37,4 +39,4 @@ local function trp(chave, quantidade, valores)
     or substituir(buscar(chave), dados) or chave
 end
 
-return { tr = tr, trp = trp }
+return { tr = tr, trp = trp, backendIdioma = idioma }

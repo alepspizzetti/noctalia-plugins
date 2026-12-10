@@ -130,6 +130,7 @@ local function executar(argv, aposConcluir)
   end
   ocupado = true
   render()
+  table.insert(argv, "--idioma=" .. i18n.backendIdioma)
   local aceito = noctalia.runAsync(argv, function(resposta)
     ocupado = false
     aposConcluir(decodificar(resposta))

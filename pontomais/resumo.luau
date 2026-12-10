@@ -209,6 +209,7 @@ local function executar(forcar)
   ocupado = true
   render()
   local argv = { "python3", SCRIPT, "--jornada", noctalia.state.get("jornada_widget") or "8:48" }
+  table.insert(argv, "--idioma=" .. i18n.backendIdioma)
   if periodo == "30" then table.insert(argv, "--dias=30") end
   if periodo == "custom" then
     table.insert(argv, "--inicio=" .. inicioDigitado)

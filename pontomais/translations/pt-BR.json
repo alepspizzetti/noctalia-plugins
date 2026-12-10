@@ -14,6 +14,7 @@
       "label": "Jornada de fallback"
     }
   },
+  "backend": {"idioma": "pt-BR"},
   "estado": {
     "sem_batidas": "Sem batidas hoje",
     "trabalhando": "Trabalhando",

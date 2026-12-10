@@ -23,6 +23,66 @@ TTL_HISTORICO = 1800
 JORNADA_PADRAO = "8:48"
 SERVICO_KEYRING = "pontomais"
 NOME_CACHE = "noctalia-pontomais"
+IDIOMA = "pt-BR"
+
+MENSAGENS = {
+    "pt-BR": {
+        "jornada_formato": "Jornada inválida: {valor!r}. Use o formato H:MM, por exemplo 8:48.",
+        "jornada_minutos": "Jornada inválida: {valor!r}. Os minutos devem estar entre 0 e 59.",
+        "keyring_consulta": "Não foi possível consultar o keyring (secret-tool).",
+        "credencial_ausente": "Credencial '{atributo}' não encontrada no keyring. Veja o README.",
+        "keyring_acesso": "Não foi possível acessar o keyring (secret-tool).",
+        "keyring_gravacao": "Não foi possível gravar no keyring.",
+        "sem_rede": "Sem conexão com o Pontomais.",
+        "resposta_inesperada": "Resposta inesperada do Pontomais.",
+        "nao_autorizado": "Não autorizado pelo Pontomais (login ou sessão inválidos).",
+        "limite_requisicoes": "Pontomais limitou as requisições (HTTP 429). Tente de novo em instantes.",
+        "http": "Pontomais respondeu HTTP {codigo}.",
+        "login_recusado": "Login recusado pelo Pontomais: verifique o CPF e a senha no keyring.",
+        "historico_indisponivel": "Histórico indisponível no Pontomais.",
+        "notificacao_entrada": "Confira sua batida de entrada.",
+        "notificacao_saida": "Confira sua batida de saída.",
+        "datas_obrigatorias": "Informe início e fim no formato AAAA-MM-DD.",
+        "datas_invalidas": "Datas inválidas: use AAAA-MM-DD.",
+        "dias_invalidos": "Escolha 7 ou 30 dias.",
+        "intervalo_invalido": "O intervalo deve ter de 1 a 30 dias e terminar até hoje.",
+        "cache_ausente": "Ainda não há batidas em cache para hoje.",
+        "falha_inesperada": "Falha inesperada ({tipo}).",
+        "cpf_invalido": "CPF inválido: informe os 11 dígitos.",
+        "credenciais_vazias": "Informe o CPF, a senha ou os dois.",
+        "rotulo_senha": "Pontomais senha",
+    },
+    "en": {
+        "jornada_formato": "Invalid workload: {valor!r}. Use H:MM, for example 8:48.",
+        "jornada_minutos": "Invalid workload: {valor!r}. Minutes must be between 0 and 59.",
+        "keyring_consulta": "Could not query the keyring (secret-tool).",
+        "credencial_ausente": "Credential '{atributo}' was not found in the keyring. See the README.",
+        "keyring_acesso": "Could not access the keyring (secret-tool).",
+        "keyring_gravacao": "Could not save to the keyring.",
+        "sem_rede": "Cannot connect to Pontomais.",
+        "resposta_inesperada": "Unexpected response from Pontomais.",
+        "nao_autorizado": "Pontomais denied access (invalid login or session).",
+        "limite_requisicoes": "Pontomais rate limited the requests (HTTP 429). Try again shortly.",
+        "http": "Pontomais returned HTTP {codigo}.",
+        "login_recusado": "Pontomais rejected the login: check the CPF and password in the keyring.",
+        "historico_indisponivel": "Pontomais history is unavailable.",
+        "notificacao_entrada": "Check your clock-in punch.",
+        "notificacao_saida": "Check your clock-out punch.",
+        "datas_obrigatorias": "Enter start and end dates in YYYY-MM-DD format.",
+        "datas_invalidas": "Invalid dates: use YYYY-MM-DD.",
+        "dias_invalidos": "Choose 7 or 30 days.",
+        "intervalo_invalido": "The range must span 1 to 30 days and end no later than today.",
+        "cache_ausente": "No punches have been cached for today yet.",
+        "falha_inesperada": "Unexpected failure ({tipo}).",
+        "cpf_invalido": "Invalid CPF: enter all 11 digits.",
+        "credenciais_vazias": "Enter the CPF, password, or both.",
+        "rotulo_senha": "Pontomais password",
+    },
+}
+
+
+def mensagem(chave, **valores):
+    return MENSAGENS[IDIOMA][chave].format(**valores)
 
 
 class ErroPontomais(Exception):
@@ -45,13 +105,19 @@ class ErroSemCredenciais(ErroCredenciais):
     pass
 
 
+def erro_login(chave):
+    erro = ErroLogin(mensagem(chave))
+    erro.codigo = chave
+    return erro
+
+
 def parse_duracao(texto):
     casado = re.fullmatch(r"\s*(\d{1,2})\s*(?:[:hH]\s*(\d{1,2})\s*m?)?\s*", texto or "")
     if not casado:
-        raise ErroPontomais(f"Jornada inválida: {texto!r}. Use o formato H:MM, por exemplo 8:48.")
+        raise ErroPontomais(mensagem("jornada_formato", valor=texto))
     horas, minutos = int(casado.group(1)), int(casado.group(2) or 0)
     if minutos > 59:
-        raise ErroPontomais(f"Jornada inválida: {texto!r}. Os minutos devem estar entre 0 e 59.")
+        raise ErroPontomais(mensagem("jornada_minutos", valor=texto))
     return horas * 60 + minutos
 
 
@@ -198,10 +264,10 @@ def ler_segredo(atributo):
             timeout=TIMEOUT_REDE,
         )
     except (OSError, subprocess.TimeoutExpired):
-        raise ErroCredenciais("Não foi possível consultar o keyring (secret-tool).") from None
+        raise ErroCredenciais(mensagem("keyring_consulta")) from None
     valor = resultado.stdout.rstrip("\n")
     if resultado.returncode != 0 or not valor:
-        raise ErroSemCredenciais(f"Credencial '{atributo}' não encontrada no keyring. Veja o README.")
+        raise ErroSemCredenciais(mensagem("credencial_ausente", atributo=atributo))
     return valor
 
 
@@ -223,13 +289,13 @@ def executar_secret_tool(argumentos, entrada=None):
             timeout=TIMEOUT_REDE,
         )
     except (OSError, subprocess.TimeoutExpired):
-        raise ErroCredenciais("Não foi possível acessar o keyring (secret-tool).") from None
+        raise ErroCredenciais(mensagem("keyring_acesso")) from None
 
 
 def gravar_segredo(atributo, rotulo, valor):
     argumentos = ["store", f"--label={rotulo}", "service", SERVICO_KEYRING, "attribute", atributo]
     if executar_secret_tool(argumentos, valor).returncode != 0:
-        raise ErroCredenciais("Não foi possível gravar no keyring.")
+        raise ErroCredenciais(mensagem("keyring_gravacao"))
 
 
 def apagar_segredo(atributo):
@@ -275,17 +341,17 @@ def requisitar(metodo, caminho, cabecalhos, corpo=None):
     except urllib.error.HTTPError as erro:
         raise traduzir_erro_http(erro) from None
     except (urllib.error.URLError, TimeoutError, OSError):
-        raise ErroRede("Sem conexão com o Pontomais.") from None
+        raise ErroRede(mensagem("sem_rede")) from None
     except ValueError:
-        raise ErroRede("Resposta inesperada do Pontomais.") from None
+        raise ErroRede(mensagem("resposta_inesperada")) from None
 
 
 def traduzir_erro_http(erro):
     if erro.code in (401, 403):
-        return ErroLogin("Não autorizado pelo Pontomais (login ou sessão inválidos).")
+        return erro_login("nao_autorizado")
     if erro.code == 429:
-        return ErroRede("Pontomais limitou as requisições (HTTP 429). Tente de novo em instantes.")
-    return ErroRede(f"Pontomais respondeu HTTP {erro.code}.")
+        return ErroRede(mensagem("limite_requisicoes"))
+    return ErroRede(mensagem("http", codigo=erro.code))
 
 
 def fazer_login():
@@ -294,7 +360,7 @@ def fazer_login():
         "POST", "/api/auth/sign_in", cabecalhos_base(), {"login": login, "password": ler_segredo("password")}
     )
     if not resposta.get("token") or not resposta.get("client_id"):
-        raise ErroLogin("Login recusado pelo Pontomais: verifique o CPF e a senha no keyring.")
+        raise erro_login("login_recusado")
     dados = resposta.get("data") or {}
     return {
         "token": resposta["token"],
@@ -445,7 +511,7 @@ def extrair_batidas(resposta, dia):
 def extrair_historico_batidas(resposta, dias):
     work_days = resposta.get("work_days") if isinstance(resposta, dict) else None
     if not isinstance(work_days, list):
-        raise ErroRede("Histórico indisponível no Pontomais.")
+        raise ErroRede(mensagem("historico_indisponivel"))
     resultado = {dia.isoformat(): [] for dia in dias}
     for grupo in work_days:
         if not isinstance(grupo, dict):
@@ -616,7 +682,7 @@ def notificar_batida(cache, agora, habilitado, antecedencia, atraso, offline=Fal
         return
     try:
         resposta = subprocess.run(["noctalia", "msg", "notification-show", "Pontomais",
-                                   "Confira sua batida de " + tipo + "."], capture_output=True, timeout=5)
+                                   mensagem("notificacao_" + tipo)], capture_output=True, timeout=5)
     except (OSError, subprocess.TimeoutExpired):
         marcador.unlink(missing_ok=True)
         return
@@ -634,7 +700,7 @@ def atualizar_cache(cache, dia, agora, forcar=False):
         batidas = obter_batidas(cache, dia)
     except ErroLogin as erro:
         cache.pop("sessao", None)
-        cache["falha_login"] = {"mensagem": str(erro), "em": agora.timestamp()}
+        cache["falha_login"] = {"codigo": getattr(erro, "codigo", "login_recusado"), "em": agora.timestamp()}
         salvar_cache(cache)
         raise
     cache.pop("falha_login", None)
@@ -664,7 +730,8 @@ def garantir_batidas(cache, dia, agora, ttl, forcar):
     if not forcar and cache_vale(cache, dia, agora, ttl):
         return bool(cache.get("sincronizacao_offline"))
     if not forcar and falha_recente(cache, agora, ttl):
-        raise ErroLogin(cache["falha_login"]["mensagem"])
+        codigo = cache["falha_login"].get("codigo")
+        raise erro_login(codigo if codigo in ("nao_autorizado", "login_recusado") else "login_recusado")
     try:
         atualizar_cache(cache, dia, agora, forcar)
     except ErroRede:
@@ -681,22 +748,22 @@ def garantir_batidas(cache, dia, agora, ttl, forcar):
 def periodo_historico(hoje, inicio=None, fim=None, quantidade=7):
     if inicio or fim:
         if not inicio or not fim:
-            raise ErroPontomais("Informe início e fim no formato AAAA-MM-DD.")
+            raise ErroPontomais(mensagem("datas_obrigatorias"))
         try:
             data_inicial = date.fromisoformat(inicio)
             data_final = date.fromisoformat(fim)
         except (TypeError, ValueError):
-            raise ErroPontomais("Datas inválidas: use AAAA-MM-DD.") from None
+            raise ErroPontomais(mensagem("datas_invalidas")) from None
         if data_inicial.isoformat() != inicio or data_final.isoformat() != fim:
-            raise ErroPontomais("Datas inválidas: use AAAA-MM-DD.")
+            raise ErroPontomais(mensagem("datas_invalidas"))
         quantidade = (data_final - data_inicial).days + 1
     else:
         if quantidade not in (7, 30):
-            raise ErroPontomais("Escolha 7 ou 30 dias.")
+            raise ErroPontomais(mensagem("dias_invalidos"))
         data_final = hoje
         data_inicial = hoje - timedelta(days=quantidade - 1)
     if not 1 <= quantidade <= 30 or data_final > hoje:
-        raise ErroPontomais("O intervalo deve ter de 1 a 30 dias e terminar até hoje.")
+        raise ErroPontomais(mensagem("intervalo_invalido"))
     return data_inicial, data_final, quantidade
 
 
@@ -738,7 +805,7 @@ def executar(jornada, ttl, forcar, agora=None, inicio=None, fim=None, dias=7,
     cache = carregar_cache()
     if somente_cache:
         if not snapshot_de_hoje(cache, dia):
-            raise ErroPontomais("Ainda não há batidas em cache para hoje.")
+            raise ErroPontomais(mensagem("cache_ausente"))
         offline = bool(cache.get("sincronizacao_offline"))
     else:
         offline = garantir_batidas(cache, dia, agora, ttl, forcar)
@@ -804,7 +871,7 @@ def executar_seguro(jornada, ttl, forcar, inicio=None, fim=None, dias=7,
     except ErroPontomais as erro:
         return montar_erro(str(erro))
     except Exception as erro:
-        return montar_erro(f"Falha inesperada ({type(erro).__name__}).")
+        return montar_erro(mensagem("falha_inesperada", tipo=type(erro).__name__))
 
 
 def status_credenciais():
@@ -814,17 +881,17 @@ def status_credenciais():
 def validar_cpf(cpf):
     digitos = re.sub(r"\D", "", cpf)
     if len(digitos) != 11:
-        raise ErroPontomais("CPF inválido: informe os 11 dígitos.")
+        raise ErroPontomais(mensagem("cpf_invalido"))
     return digitos
 
 
 def gravar_credenciais(cpf, senha):
     if not cpf and not senha:
-        raise ErroPontomais("Informe o CPF, a senha ou os dois.")
+        raise ErroPontomais(mensagem("credenciais_vazias"))
     if cpf:
         gravar_segredo("cpf", "Pontomais CPF", validar_cpf(cpf))
     if senha:
-        gravar_segredo("password", "Pontomais senha", senha)
+        gravar_segredo("password", mensagem("rotulo_senha"), senha)
 
 
 def invalidar_cache():
@@ -871,6 +938,7 @@ def ler_argumentos(argv):
     analisador = argparse.ArgumentParser(description="Calcula o tempo restante da jornada no Pontomais.")
     analisador.add_argument("acao", nargs="?", default="calcular", choices=sorted(ACOES), help="padrão: calcular")
     analisador.add_argument("--jornada", default=JORNADA_PADRAO, help="jornada diária no formato H:MM")
+    analisador.add_argument("--idioma", choices=("pt-BR", "en"), default="pt-BR", help="idioma resolvido pelo Noctalia")
     analisador.add_argument("--ttl", type=int, default=TTL_PADRAO, help="segundos de validade das batidas em cache")
     analisador.add_argument("--lembretes", choices=("true", "false"), help="configuração dos lembretes")
     analisador.add_argument("--antecedencia", type=int, default=5, help="minutos antes da entrada")
@@ -896,7 +964,9 @@ def teve_erro(saida):
 
 
 def main(argv=None):
+    global IDIOMA
     argumentos = ler_argumentos(argv)
+    IDIOMA = argumentos.idioma
     saida = ACOES[argumentos.acao](argumentos)
     imprimir(saida)
     return 1 if teve_erro(saida) else 0

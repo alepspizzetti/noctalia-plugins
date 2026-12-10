@@ -1,4 +1,7 @@
 import os
+import contextlib
+import io
+import json
 import stat
 import tempfile
 import unittest
@@ -178,6 +181,7 @@ class MelhoriasTest(unittest.TestCase):
         caminho = str(Path(__file__).with_name("i18n.luau"))
         script = r'''
           local idioma="pt-BR"
+          local sistema="en"
           noctalia={getConfig=function() return idioma end,
             pluginDir=function() return "." end,
             readFile=function(path) return path:match("pt%-BR") and "pt" or "en" end,
@@ -185,16 +189,64 @@ class MelhoriasTest(unittest.TestCase):
               return raw=="pt" and {painel={titulo="Ponto", login_ok={one="{count} batida"}}}
                 or {painel={titulo="Punch", login_ok={one="{count} punch"}}}
             end},
-            tr=function() return "system" end, trp=function() return "system plural" end}
+            tr=function(k) return k=="backend.idioma" and sistema or "system" end,
+            trp=function() return "system plural" end}
           assert(dofile(PATH).tr("painel.titulo")=="Ponto")
           assert(dofile(PATH).trp("painel.login_ok",1)=="1 batida")
+          assert(dofile(PATH).backendIdioma=="pt-BR")
           idioma="en"
           assert(dofile(PATH).tr("painel.titulo")=="Punch")
+          assert(dofile(PATH).backendIdioma=="en")
           idioma="system"
           assert(dofile(PATH).tr("painel.titulo")=="system")
+          assert(dofile(PATH).backendIdioma=="en")
+          sistema="pt-BR"
+          assert(dofile(PATH).backendIdioma=="pt-BR")
         '''.replace("PATH", '"' + caminho + '"')
         resultado = subprocess.run(["lua", "-"], input=script, text=True, capture_output=True)
         self.assertEqual(resultado.returncode, 0, resultado.stderr)
+
+    def test_backend_traduz_erros_sem_mudar_estado(self):
+        import urllib.error
+        for idioma, esperado in (("pt-BR", "Sem conexão com o Pontomais."),
+                                  ("en", "Cannot connect to Pontomais.")):
+            with self.subTest(idioma=idioma), mock.patch.object(pontomais, "IDIOMA", idioma), \
+                 mock.patch.object(pontomais.urllib.request, "urlopen", side_effect=urllib.error.URLError("offline")):
+                with self.assertRaises(pontomais.ErroRede) as erro:
+                    pontomais.requisitar("GET", "/teste", {})
+                self.assertEqual(str(erro.exception), esperado)
+                self.assertEqual(pontomais.montar_erro(str(erro.exception))["estado"], "erro")
+
+    def test_backend_cli_valida_idioma_e_notificacao_traduzida(self):
+        self.assertEqual(pontomais.ler_argumentos(["--idioma", "en"]).idioma, "en")
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            pontomais.ler_argumentos(["--idioma", "xx"])
+        cache = self.cache_hoje(["08:00", "12:00", "13:00"])
+        agora = datetime(2026, 12, 9, 17, 12)
+        for idioma, esperado in (("pt-BR", "Confira sua batida de saída."),
+                                  ("en", "Check your clock-out punch.")):
+            with self.subTest(idioma=idioma), mock.patch.object(pontomais, "IDIOMA", idioma), \
+                 mock.patch.object(pontomais.subprocess, "run", return_value=mock.Mock(returncode=0)) as enviar:
+                pontomais.notificar_batida(cache, agora, True, 5, 10)
+                self.assertEqual(enviar.call_args.args[0][-1], esperado)
+            for marcador in pontomais.pasta_cache().glob("aviso-*"):
+                marcador.unlink()
+
+    def test_erro_em_cache_e_saida_cli_seguem_idioma_atual(self):
+        cache = {"falha_login": {"mensagem": "Não autorizado pelo Pontomais (login ou sessão inválidos).",
+                                 "em": self.agora.timestamp()}}
+        with mock.patch.object(pontomais, "IDIOMA", "en"):
+            with self.assertRaises(pontomais.ErroLogin) as erro:
+                pontomais.garantir_batidas(cache, self.agora.date(), self.agora, 300, False)
+            self.assertEqual(str(erro.exception), pontomais.mensagem("login_recusado"))
+            saida = io.StringIO()
+            with contextlib.redirect_stdout(saida):
+                codigo = pontomais.main(["--idioma", "en", "--jornada", "invalida"])
+            self.assertEqual(codigo, 1)
+            resultado = json.loads(saida.getvalue())
+            self.assertEqual(resultado["estado"], "erro")
+            self.assertIn("Invalid workload", resultado["erro"])
+            self.assertNotIn("Jornada inválida", resultado["erro"])
 
     @unittest.skipUnless(shutil.which("lua"), "Lua não instalado")
     def test_painel_direito_apenas_credenciais(self):
@@ -211,7 +263,7 @@ class MelhoriasTest(unittest.TestCase):
               } or nil end},
             runAsync=function(argv,cb) cb({stdout="ok"}); return true end}
           panel={render=function(node) tree=node end,close=function() end}
-          package.preload["./i18n.luau"]=function() return {tr=noctalia.tr, trp=noctalia.trp} end
+          package.preload["./i18n.luau"]=function() return {tr=noctalia.tr, trp=noctalia.trp, backendIdioma="pt-BR"} end
           dofile(PATH); onOpen()
           local found={}
           local function visit(node)
@@ -256,7 +308,7 @@ class MelhoriasTest(unittest.TestCase):
           }
           barWidget={setText=function(s) textos[#textos+1]=s end,
             setColor=function() end, setTooltip=function() end}
-          package.preload["./i18n.luau"]=function() return {tr=noctalia.tr, trp=noctalia.trp} end
+          package.preload["./i18n.luau"]=function() return {tr=noctalia.tr, trp=noctalia.trp, backendIdioma="pt-BR"} end
           dofile(PATH)
           update()
           assert(chamadas.local_tick==1 and chamadas.rede==0)

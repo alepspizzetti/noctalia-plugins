@@ -113,7 +113,7 @@ Não existe almoço fixo configurado: o cálculo usa somente os períodos confir
 
 ## Configurações
 
-A jornada de fallback continua nas configurações do widget. Em **Configurações → Plugins → Pontomais → Configure**, ficam os lembretes, a antecedência da entrada (0 a 15 minutos), o atraso da saída (0 a 30 minutos), a sincronização com a API (5 a 60 minutos) e o idioma (Sistema, Português ou Inglês). O Noctalia salva essas opções em `settings.toml`; o arquivo antigo `~/.config/noctalia-pontomais/preferencias.json` deixa de ser lido. Os padrões são lembretes desligados, 5 minutos de antecedência, 10 minutos de atraso e 5 minutos de sincronização. O clique direito continua exclusivo para credenciais.
+A jornada de fallback continua nas configurações do widget. Em **Configurações → Plugins → Pontomais → Configure**, ficam os lembretes, a antecedência da entrada (0 a 15 minutos), o atraso da saída (0 a 30 minutos), a sincronização com a API (5 a 60 minutos) e o idioma (Sistema, Português ou Inglês). A opção Sistema usa o idioma efetivo do Noctalia; se ele não tiver tradução do plugin, usa Inglês. O widget passa esse idioma ao Python, então erros e notificações seguem a mesma escolha. O Noctalia salva as opções em `settings.toml`; o arquivo antigo `~/.config/noctalia-pontomais/preferencias.json` deixa de ser lido. Os padrões são lembretes desligados, 5 minutos de antecedência, 10 minutos de atraso e 5 minutos de sincronização. O clique direito continua exclusivo para credenciais.
 
 ## Depuração
 
@@ -132,6 +132,7 @@ python3 pontomais/pontomais.py status
 | `--dias 7` ou `--dias 30` | Período do histórico, com 7 dias como padrão. |
 | `--inicio AAAA-MM-DD --fim AAAA-MM-DD` | Período personalizado de 1 a 30 dias, sem data futura. |
 | `--ttl SEGUNDOS` | Validade das batidas em cache (padrão `300`). |
+| `--idioma pt-BR` ou `--idioma en` | Idioma resolvido pelo Noctalia (padrão `pt-BR` ao executar o script sozinho). |
 | `--somente-cache` | Recalcula sem consultar a rede. |
 
 Ações (primeiro argumento, padrão `calcular`):
