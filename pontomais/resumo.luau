@@ -58,6 +58,37 @@ local function totais(result)
   return linhas
 end
 
+local function resumoPeriodo(result)
+  local dados = result.resumo_periodo
+  local linhas = { titulo("resumo_periodo") }
+  if type(dados) ~= "table" then
+    table.insert(linhas, rotulo("pendentes", nil))
+    return linhas
+  end
+  table.insert(linhas, rotulo("processados", tostring(dados.processados or 0)))
+  table.insert(linhas, rotulo("pendentes", tostring(dados.pendentes or 0)))
+  for _, chave in ipairs({ "regular", "extra", "faltante", "banco_dia" }) do
+    table.insert(linhas, rotulo(chave, dados[chave]))
+  end
+  return linhas
+end
+
+local function evolucaoBanco(result)
+  local linhas = { titulo("evolucao_banco") }
+  local pontos = result.evolucao_banco
+  if type(pontos) ~= "table" or #pontos == 0 then
+    table.insert(linhas, ui.label({ text = tr("sem_snapshots"), color = "on_surface_variant" }))
+    return linhas
+  end
+  for _, ponto in ipairs(pontos) do
+    if type(ponto.lacuna_dias) == "number" and ponto.lacuna_dias > 0 then
+      table.insert(linhas, ui.label({ text = tr("lacuna") .. ": " .. tostring(ponto.lacuna_dias), color = "on_surface_variant" }))
+    end
+    table.insert(linhas, ui.label({ text = ponto.em .. " · " .. ponto.saldo, color = "on_surface" }))
+  end
+  return linhas
+end
+
 local function dataCurta(data)
   if type(data) ~= "string" or #data < 10 then return "?" end
   return data:sub(9, 10) .. "/" .. data:sub(6, 7)
@@ -140,6 +171,11 @@ local function render()
     table.insert(linhas, ui.label({ text = resultado.erro or noctalia.tr("estado." .. resultado.estado), color = "error" }))
   else
     table.insert(linhas, titulo("hoje"))
+    if resultado.desatualizado then
+      table.insert(linhas, ui.label({ text = tr("offline") .. " " .. (resultado.ultima_sincronizacao or "?"), color = "on_surface_variant" }))
+    else
+      table.insert(linhas, rotulo("sincronizacao", resultado.ultima_sincronizacao))
+    end
     table.insert(linhas, rotulo("situacao", noctalia.tr("estado." .. resultado.estado)))
     table.insert(linhas, rotulo("trabalhado_local", resultado.trabalhado))
     if resultado.restante then table.insert(linhas, rotulo("restante", resultado.restante)) end
@@ -150,9 +186,14 @@ local function render()
     table.insert(linhas, rotulo("banco", resultado.banco_horas))
     for _, item in ipairs(horarios(resultado)) do table.insert(linhas, item) end
     for _, item in ipairs(totais(resultado)) do table.insert(linhas, item) end
+    for _, item in ipairs(resumoPeriodo(resultado)) do table.insert(linhas, item) end
+    for _, item in ipairs(evolucaoBanco(resultado)) do table.insert(linhas, item) end
     table.insert(linhas, titulo("alertas"))
     if #(resultado.alertas or {}) == 0 then table.insert(linhas, ui.label({ text = tr("sem_alertas") })) end
     for _, alerta in ipairs(resultado.alertas or {}) do table.insert(linhas, ui.label({ text = noctalia.tr("alerta." .. alerta) })) end
+    if resultado.historico_desatualizado then
+      table.insert(linhas, ui.label({ text = tr("historico_desatualizado"), color = "on_surface_variant" }))
+    end
     for _, item in ipairs(historico(resultado)) do table.insert(linhas, item) end
   end
   panel.render(ui.column({ gap = 8, padding = 14, flexGrow = 1 }, {

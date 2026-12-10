@@ -91,14 +91,19 @@ def definir_estado(batidas, restante):
     return "excedente" if aberto else "encerrada"
 
 
-def calcular(batidas, agora, jornada_min, origem_jornada="configurada", banco_min=None):
+def calcular(batidas, agora, jornada_min, origem_jornada="configurada", banco_min=None, offline=False, periodos=None):
     agora = agora.replace(second=0, microsecond=0)
     batidas = sorted(batidas)
     trabalhado = somar_trabalhado(batidas, agora)
     restante = jornada_min - trabalhado
     estado = definir_estado(batidas, restante)
     saida = agora + timedelta(minutes=restante) if estado in ("trabalhando", "fora") else None
-    return montar_resultado(estado, batidas, trabalhado, restante, jornada_min, saida, origem_jornada, banco_min)
+    resultado = montar_resultado(estado, batidas, trabalhado, restante, jornada_min, saida, origem_jornada, banco_min)
+    if offline and estado == "encerrada" and periodos and horario_valido(periodos[-1].get("saida")):
+        ultimo = parse_horario(periodos[-1]["saida"], agora.date())
+        if batidas[-1] >= ultimo:
+            resultado["barra"] = "~" + resultado["barra"]
+    return resultado
 
 
 def texto_da_barra(estado, restante):
@@ -153,9 +158,11 @@ def carregar_cache():
 def salvar_cache(cache):
     pasta = pasta_cache()
     pasta.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(pasta, 0o700)
     destino = arquivo_cache()
     temporario = destino.with_suffix(".tmp")
     descritor = os.open(temporario, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.fchmod(descritor, 0o600)
     with os.fdopen(descritor, "w", encoding="utf-8") as arquivo:
         json.dump(cache, arquivo)
     os.replace(temporario, destino)
@@ -355,7 +362,8 @@ def extrair_totais(resposta, dia):
         return {"estado": "processando" if isinstance(status, dict) else "indisponivel"}
     campos = {"regular": "regular_time", "extra": "extra_time", "faltante": "missing_time", "banco_dia": "time_balance"}
     totais = {nome: minutos_de_segundos(work_day.get(chave)) for nome, chave in campos.items()}
-    return {"estado": "oficial", **{nome: (formatar_saldo(valor) if nome == "banco_dia" else formatar_duracao(valor)) if valor is not None else None for nome, valor in totais.items()}}
+    return {"estado": "oficial", **{nome: (formatar_saldo(valor) if nome == "banco_dia" else formatar_duracao(valor)) if valor is not None else None for nome, valor in totais.items()},
+            **{nome + "_min": valor for nome, valor in totais.items()}}
 
 
 def consultar_dia(sessao, dia):
@@ -494,6 +502,107 @@ def cache_vale(cache, dia, agora, ttl):
     return agora.timestamp() - cache.get("buscado_em", 0) < ttl
 
 
+def snapshot_de_hoje(cache, dia):
+    if cache.get("dia") != dia.isoformat() or not all(campo in cache for campo in
+        ("batidas", "jornada_api_min", "banco_min", "periodos", "totais", "status")) or not isinstance(cache.get("batidas"), list):
+        return False
+    if not all(horario_valido(h) for h in cache["batidas"]):
+        return False
+    instante = cache.get("buscado_em")
+    try:
+        return datetime.fromtimestamp(instante).date() == dia
+    except (TypeError, ValueError, OverflowError, OSError):
+        return False
+
+
+def registrar_saldo(cache, agora, banco_min):
+    if banco_min is None or isinstance(banco_min, bool) or not isinstance(banco_min, int):
+        return
+    pontos = cache.get("evolucao_banco")
+    pontos = pontos if isinstance(pontos, list) else []
+    corte = (agora - timedelta(days=90)).date().isoformat()
+    pontos = [p for p in pontos if isinstance(p, dict) and isinstance(p.get("saldo_min"), int)
+              and isinstance(p.get("em"), str) and p["em"][:10] >= corte and p["em"][:10] != agora.date().isoformat()]
+    pontos.append({"em": agora.isoformat(timespec="minutes"), "saldo_min": banco_min})
+    cache["evolucao_banco"] = pontos[-30:]
+
+
+def exibir_evolucao(cache):
+    pontos = cache.get("evolucao_banco") or []
+    resultado = []
+    anterior = None
+    for ponto in pontos[-8:]:
+        try:
+            instante = datetime.fromisoformat(ponto["em"])
+            saldo = ponto["saldo_min"]
+            if isinstance(saldo, bool) or not isinstance(saldo, int):
+                continue
+        except (KeyError, TypeError, ValueError):
+            continue
+        lacuna = (instante.date() - anterior).days - 1 if anterior else 0
+        resultado.append({"em": instante.strftime("%d/%m %H:%M"), "saldo": formatar_saldo(saldo),
+                          "lacuna_dias": max(0, lacuna)})
+        anterior = instante.date()
+    return resultado
+
+
+def resumir_periodo(dias):
+    if not isinstance(dias, list):
+        return None
+    oficiais = [(d.get("totais") or {}) for d in dias if isinstance(d, dict) and (d.get("totais") or {}).get("estado") == "oficial"]
+    resumo = {"processados": len(oficiais), "pendentes": len(dias) - len(oficiais)}
+    for campo in ("regular", "extra", "faltante", "banco_dia"):
+        valores = [d.get(campo + "_min") for d in oficiais]
+        valido = bool(valores) and all(isinstance(v, int) and not isinstance(v, bool) for v in valores)
+        total = sum(valores) if valido else None
+        resumo[campo] = (formatar_saldo(total) if campo == "banco_dia" else formatar_duracao(total)) if total is not None else None
+    return resumo
+
+
+def notificar_batida(cache, agora, habilitado, antecedencia, atraso, offline=False):
+    if not habilitado or offline or cache.get("dia") != agora.date().isoformat():
+        return
+    periodos, batidas = cache.get("periodos"), cache.get("batidas")
+    if not isinstance(periodos, list) or not periodos or not all(isinstance(p, dict) for p in periodos):
+        return
+    if minutos_dos_periodos([
+        {"enter_time": p.get("entrada"), "leave_time": p.get("saida")} for p in periodos
+    ]) is None or not isinstance(batidas, list) or not all(horario_valido(h) for h in batidas):
+        return
+    indice = len(batidas) // 2
+    if indice >= len(periodos):
+        return
+    tipo = "saida" if len(batidas) % 2 else "entrada"
+    horario = periodos[indice]["saida" if tipo == "saida" else "entrada"]
+    alvo = parse_horario(horario, agora.date())
+    inicio = alvo + timedelta(minutes=atraso if tipo == "saida" else -antecedencia)
+    fim = alvo + timedelta(minutes=60 if tipo == "saida" else 20)
+    if not inicio <= agora <= fim:
+        return
+    try:
+        pasta = pasta_cache()
+        pasta.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(pasta, 0o700)
+        for antigo in pasta.glob("aviso-*"):
+            if antigo.name[6:16] < (agora.date() - timedelta(days=2)).isoformat():
+                antigo.unlink(missing_ok=True)
+        marcador = pasta / f"aviso-{agora.date().isoformat()}-{indice}-{tipo}"
+        descritor = os.open(marcador, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        os.close(descritor)
+    except FileExistsError:
+        return
+    except OSError:
+        return
+    try:
+        resposta = subprocess.run(["noctalia", "msg", "notification-show", "Pontomais",
+                                   "Confira sua batida de " + tipo + "."], capture_output=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        marcador.unlink(missing_ok=True)
+        return
+    if resposta.returncode != 0:
+        marcador.unlink(missing_ok=True)
+
+
 def falha_recente(cache, agora, ttl):
     falha = cache.get("falha_login")
     return bool(falha) and agora.timestamp() - falha["em"] < ttl
@@ -525,16 +634,23 @@ def atualizar_cache(cache, dia, agora, forcar=False):
             banco_min, status = consultar_banco_e_status(cache["sessao"])
         except ErroPontomais:
             pass
+    registrar_saldo(cache, agora, banco_min)
     cache.update({"dia": dia.isoformat(), "batidas": batidas, "jornada_api_min": jornada_api_min, "banco_min": banco_min, "periodos": periodos, "totais": totais, "status": status, "buscado_em": agora.timestamp()})
     salvar_cache(cache)
 
 
 def garantir_batidas(cache, dia, agora, ttl, forcar):
     if not forcar and cache_vale(cache, dia, agora, ttl):
-        return
+        return False
     if not forcar and falha_recente(cache, agora, ttl):
         raise ErroLogin(cache["falha_login"]["mensagem"])
-    atualizar_cache(cache, dia, agora, forcar)
+    try:
+        atualizar_cache(cache, dia, agora, forcar)
+    except ErroRede:
+        if not snapshot_de_hoje(cache, dia):
+            raise
+        return True
+    return False
 
 
 def periodo_historico(hoje, inicio=None, fim=None, quantidade=7):
@@ -569,7 +685,7 @@ def historico_em_cache(cache, agora, inicio, fim, quantidade):
         try:
             dados = consultar_historico(cache["sessao"], fim) if quantidade == 7 else consultar_historico(cache["sessao"], fim, quantidade)
         except ErroPontomais:
-            dados = None
+            return entrada.get("dados") if isinstance(entrada, dict) else None
         entrada = {"dados": dados, "buscado_em": agora.timestamp()}
         historicos[chave] = entrada
         historicos = dict(sorted(historicos.items(), key=lambda par: par[1].get("buscado_em", 0), reverse=True)[:3])
@@ -578,22 +694,38 @@ def historico_em_cache(cache, agora, inicio, fim, quantidade):
     return entrada["dados"]
 
 
-def executar(jornada, ttl, forcar, agora=None, inicio=None, fim=None, dias=7):
+def historico_salvo(cache, inicio, fim):
+    entrada = (cache.get("historicos") or {}).get(f"{inicio.isoformat()}:{fim.isoformat()}")
+    return entrada.get("dados") if isinstance(entrada, dict) else None
+
+
+def historico_desatualizado(cache, inicio, fim, agora):
+    entrada = (cache.get("historicos") or {}).get(f"{inicio.isoformat()}:{fim.isoformat()}")
+    return isinstance(entrada, dict) and agora.timestamp() - entrada.get("buscado_em", 0) >= TTL_HISTORICO
+
+
+def executar(jornada, ttl, forcar, agora=None, inicio=None, fim=None, dias=7,
+             lembretes=False, antecedencia=5, atraso=10):
     agora = agora or datetime.now()
     dia = agora.date()
     inicio_historico, fim_historico, quantidade = periodo_historico(dia, inicio, fim, dias)
     jornada_configurada_min = parse_duracao(jornada)
     cache = carregar_cache()
-    garantir_batidas(cache, dia, agora, ttl, forcar)
+    offline = garantir_batidas(cache, dia, agora, ttl, forcar)
     batidas = [parse_horario(horario, dia) for horario in cache["batidas"]]
     jornada_api_min = cache.get("jornada_api_min")
     jornada_min = jornada_api_min if jornada_api_min is not None else jornada_configurada_min
     origem = "pontomais" if jornada_api_min is not None else "configurada"
-    resultado = calcular(batidas, agora, jornada_min, origem, cache.get("banco_min"))
+    resultado = calcular(batidas, agora, jornada_min, origem, None if offline else cache.get("banco_min"),
+                         offline=offline, periodos=cache.get("periodos"))
+    resultado["desatualizado"] = offline
+    resultado["ultima_sincronizacao"] = datetime.fromtimestamp(cache["buscado_em"]).strftime("%H:%M")
     resultado["periodos_previstos"] = cache.get("periodos")
-    resultado["totais_oficiais"] = cache.get("totais") or {"estado": "indisponivel"}
-    resultado["alertas"] = alertas_do_dia(batidas, agora, cache.get("periodos"), cache.get("status"))
-    resultado["historico"] = historico_em_cache(cache, agora, inicio_historico, fim_historico, quantidade) if cache.get("sessao") else None
+    resultado["totais_oficiais"] = {"estado": "indisponivel"} if offline else (cache.get("totais") or {"estado": "indisponivel"})
+    resultado["alertas"] = [] if offline else alertas_do_dia(batidas, agora, cache.get("periodos"), cache.get("status"))
+    resultado["historico"] = (historico_salvo(cache, inicio_historico, fim_historico) if offline else
+                             historico_em_cache(cache, agora, inicio_historico, fim_historico, quantidade) if cache.get("sessao") else
+                             historico_salvo(cache, inicio_historico, fim_historico))
     if isinstance(resultado["historico"], list):
         for item in resultado["historico"]:
             if item.get("data") == dia.isoformat():
@@ -604,6 +736,10 @@ def executar(jornada, ttl, forcar, agora=None, inicio=None, fim=None, dias=7):
                 item["trabalhado_min"] = None
                 if totais["estado"] == "oficial" and totais.get("regular") is not None and totais.get("extra") is not None:
                     item["trabalhado_min"] = parse_duracao(totais["regular"]) + parse_duracao(totais["extra"])
+    resultado["resumo_periodo"] = resumir_periodo(resultado["historico"])
+    resultado["historico_desatualizado"] = bool(offline or historico_desatualizado(cache, inicio_historico, fim_historico, agora))
+    resultado["evolucao_banco"] = exibir_evolucao(cache)
+    notificar_batida(cache, agora, lembretes, antecedencia, atraso, offline)
     return resultado
 
 
@@ -626,9 +762,11 @@ def alertas_do_dia(batidas, agora, periodos, status):
     return alertas
 
 
-def executar_seguro(jornada, ttl, forcar, inicio=None, fim=None, dias=7):
+def executar_seguro(jornada, ttl, forcar, inicio=None, fim=None, dias=7,
+                    lembretes=False, antecedencia=5, atraso=10):
     try:
-        return executar(jornada, ttl, forcar, inicio=inicio, fim=fim, dias=dias)
+        return executar(jornada, ttl, forcar, inicio=inicio, fim=fim, dias=dias,
+                        lembretes=lembretes, antecedencia=antecedencia, atraso=atraso)
     except ErroSemCredenciais as erro:
         return montar_sem_credenciais(str(erro))
     except ErroPontomais as erro:
@@ -659,10 +797,13 @@ def gravar_credenciais(cpf, senha):
 
 def invalidar_cache():
     salvar_cache({})
+    for marcador in pasta_cache().glob("aviso-*"):
+        marcador.unlink(missing_ok=True)
 
 
 def acao_calcular(argumentos):
-    return executar_seguro(argumentos.jornada, argumentos.ttl, argumentos.atualizar, argumentos.inicio, argumentos.fim, argumentos.dias)
+    return executar_seguro(argumentos.jornada, argumentos.ttl, argumentos.atualizar, argumentos.inicio, argumentos.fim, argumentos.dias,
+                           argumentos.lembretes, argumentos.antecedencia, argumentos.atraso)
 
 
 def acao_status(argumentos):
@@ -697,6 +838,9 @@ def ler_argumentos(argv):
     analisador.add_argument("acao", nargs="?", default="calcular", choices=sorted(ACOES), help="padrão: calcular")
     analisador.add_argument("--jornada", default=JORNADA_PADRAO, help="jornada diária no formato H:MM")
     analisador.add_argument("--ttl", type=int, default=TTL_PADRAO, help="segundos de validade das batidas em cache")
+    analisador.add_argument("--lembretes", action="store_true", help="habilita lembretes de batida")
+    analisador.add_argument("--antecedencia", type=int, choices=range(0, 16), default=5, metavar="MIN", help="minutos antes da entrada (0 a 15)")
+    analisador.add_argument("--atraso", type=int, choices=range(0, 31), default=10, metavar="MIN", help="minutos após a saída (0 a 30)")
     analisador.add_argument("--atualizar", action="store_true", help="ignora o cache e consulta a API")
     analisador.add_argument("--dias", type=int, default=7, help="histórico dos últimos 7 ou 30 dias")
     analisador.add_argument("--inicio", help="data inicial personalizada, AAAA-MM-DD")

@@ -174,7 +174,7 @@ class ExtracaoTest(unittest.TestCase):
             "regular_time": 31680.0, "extra_time": 3600.0, "missing_time": 0.0, "time_balance": -1800.0}}
         self.assertEqual(pontomais.extrair_periodos(resposta, DIA), [
             {"entrada": "08:00", "saida": "12:00"}, {"entrada": "13:00", "saida": "17:48"}])
-        self.assertEqual(pontomais.extrair_totais(resposta, DIA), {"estado": "oficial", "regular": "8h48", "extra": "1h00", "faltante": "0h00", "banco_dia": "-0h30"})
+        self.assertEqual(pontomais.extrair_totais(resposta, DIA), {"estado": "oficial", "regular": "8h48", "extra": "1h00", "faltante": "0h00", "banco_dia": "-0h30", "regular_min": 528, "extra_min": 60, "faltante_min": 0, "banco_dia_min": -30})
         resposta["work_day"]["process_status"] = {"id": 2, "name": "Não processada"}
         self.assertEqual(pontomais.extrair_totais(resposta, DIA), {"estado": "processando"})
         resposta["work_day"]["shift_day"]["periods"] = None
@@ -327,6 +327,10 @@ class WidgetTest(unittest.TestCase):
           local dados = {estado="trabalhando", batidas={"08:00", "12:00", "13:00"},
             periodos_previstos={{entrada="08:00",saida="12:00"},{entrada="13:00",saida="17:00"}},
             trabalhado="5h00", jornada="8h00", jornada_origem="pontomais",
+            desatualizado=true, ultima_sincronizacao="13:00",
+            resumo_periodo={processados=1,pendentes=1,regular="8h00",extra="0h30"},
+            evolucao_banco={{em="08/12 12:00",saldo="+1h00",lacuna_dias=0},
+                            {em="10/12 12:00",saldo="+2h00",lacuna_dias=1}},
             totais_oficiais={estado="processando"}, alertas={}, historico={
               {data="2026-12-06",dia_semana=6,batidas={},totais={estado="processando"},previsto_min=480},
               {data="2026-12-05",dia_semana=5,batidas={"08:00"},totais={estado="oficial"},previsto_min=480,trabalhado_min=450}}}
@@ -357,6 +361,9 @@ class WidgetTest(unittest.TestCase):
           assert(texts["06/12 · resumo.domingo"] and texts["05/12 · resumo.sabado"])
           assert(texts["08:00–12:00"] == nil)
           assert(texts["1. 08:00–12:00"])
+          assert(texts["resumo.offline 13:00"])
+          assert(texts["resumo.resumo_periodo"] and texts["resumo.evolucao_banco"])
+          assert(texts["resumo.lacuna: 1"])
           onAtualizar()
           assert(comando[#comando]=="--atualizar")
           onTrinta()

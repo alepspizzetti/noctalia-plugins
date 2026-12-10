@@ -1,5 +1,8 @@
 {
   "settings": {
+    "lembretes": {"label": "Punch reminders", "description": "Noctalia notifications only with confirmed periods for today."},
+    "antecedencia": {"label": "Entry advance (min)", "description": "From 0 to 15 minutes before the planned entry."},
+    "atraso": {"label": "Exit delay (min)", "description": "From 0 to 30 minutes after the planned exit if the punch is still missing."},
     "intervalo": {
       "description": "How often the bar refreshes, in seconds. The Pontomais API is queried every 5 minutes or with the Refresh button in the panel.",
       "label": "Refresh interval (seconds)"
@@ -19,6 +22,8 @@
     "sem_credenciais": "Credentials not set"
   },
   "tooltip": {
+    "sincronizacao": "Last sync",
+    "desatualizado": "stale data",
     "situacao": "Status",
     "batidas": "Punches",
     "previsto": "Planned",
@@ -88,6 +93,15 @@
     "apagado": "Credentials deleted."
   },
   "resumo": {
+    "offline": "Offline · stale data since",
+    "sincronizacao": "Last sync",
+    "resumo_periodo": "Official period summary",
+    "processados": "Processed days",
+    "pendentes": "Pending/no data days",
+    "evolucao_banco": "Official balance snapshots",
+    "sem_snapshots": "No local snapshots",
+    "lacuna": "Days without snapshots",
+    "historico_desatualizado": "Saved history, stale data",
     "titulo": "Pontomais",
     "atualizar": "Refresh",
     "fechar": "Close",

@@ -4,12 +4,20 @@ local ID_PAINEL = "alepspizzetti/pontomais:credenciais"
 local ID_RESUMO = "alepspizzetti/pontomais:resumo"
 local jornada = noctalia.getConfig("jornada")
 local intervalo = noctalia.getConfig("intervalo")
+local lembretes = noctalia.getConfig("lembretes")
+local antecedencia = noctalia.getConfig("antecedencia")
+local atraso = noctalia.getConfig("atraso")
 
 local busy = false
 local ultimoAviso = noctalia.state.get("atualizar")
 
 local function comando(forcar)
   local argv = { "python3", SCRIPT, "--jornada", jornada }
+  if lembretes == true then
+    table.insert(argv, "--lembretes")
+    table.insert(argv, "--antecedencia=" .. tostring(antecedencia))
+    table.insert(argv, "--atraso=" .. tostring(atraso))
+  end
   if forcar then
     table.insert(argv, "--atualizar")
   end
@@ -22,6 +30,9 @@ end
 
 local function linhasDoDia(resultado)
   local linhas = { linha("situacao", noctalia.tr("estado." .. resultado.estado)) }
+  if resultado.desatualizado then
+    table.insert(linhas, linha("sincronizacao", noctalia.tr("tooltip.desatualizado") .. " · " .. (resultado.ultima_sincronizacao or "?")))
+  end
   if resultado.restante then table.insert(linhas, linha("restante", resultado.restante)) end
   if resultado.excedente then table.insert(linhas, linha("excedente", resultado.excedente)) end
   if resultado.saida_prevista then table.insert(linhas, linha("saida", resultado.saida_prevista)) end
