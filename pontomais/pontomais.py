@@ -4,8 +4,10 @@ import json
 import math
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -45,6 +47,8 @@ MENSAGENS = {
         "alerta_banco": "O saldo oficial do banco atingiu o limite configurado.",
         "alerta_invalido": "Alerta {numero} inválido. Use banco <= -02:00, banco >= +03:00, entrada +5m ou saida +10m.",
         "alertas_limite": "Use no máximo 12 alertas, com até 64 caracteres cada.",
+        "regra_invalida": "Regra inválida. Confira gatilho, valor e ação.",
+        "regras_leitura": "Não foi possível ler as regras de alerta.",
         "datas_obrigatorias": "Informe início e fim no formato AAAA-MM-DD.",
         "datas_invalidas": "Datas inválidas: use AAAA-MM-DD.",
         "dias_invalidos": "Escolha 7 ou 30 dias.",
@@ -74,6 +78,8 @@ MENSAGENS = {
         "alerta_banco": "The official time bank balance reached the configured threshold.",
         "alerta_invalido": "Invalid alert {numero}. Use banco <= -02:00, banco >= +03:00, entrada +5m, or saida +10m.",
         "alertas_limite": "Use at most 12 alerts, up to 64 characters each.",
+        "regra_invalida": "Invalid rule. Check trigger, value, and action.",
+        "regras_leitura": "Could not read alert rules.",
         "datas_obrigatorias": "Enter start and end dates in YYYY-MM-DD format.",
         "datas_invalidas": "Invalid dates: use YYYY-MM-DD.",
         "dias_invalidos": "Choose 7 or 30 days.",
@@ -259,6 +265,110 @@ def salvar_cache(cache):
     with os.fdopen(descritor, "w", encoding="utf-8") as arquivo:
         json.dump(cache, arquivo)
     os.replace(temporario, destino)
+
+
+def arquivo_settings():
+    return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "noctalia/settings.toml"
+
+
+def arquivo_regras():
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "noctalia-pontomais/alertas.json"
+
+
+def backup_settings():
+    return arquivo_regras().parent / "backups/settings.toml.pre-alert-editor"
+
+
+def validar_regras(regras):
+    if not isinstance(regras, list) or len(regras) > 12:
+        raise ErroPontomais(mensagem("alertas_limite"))
+    ids = set()
+    for regra in regras:
+        if not isinstance(regra, dict) or not isinstance(regra.get("id"), str) or not 1 <= len(regra["id"]) <= 64 or regra["id"] in ids:
+            raise ErroPontomais(mensagem("regra_invalida"))
+        ids.add(regra["id"])
+        if regra.get("gatilho") == "legado_invalido":
+            if regra.get("ativo") is not False or not isinstance(regra.get("origem"), str):
+                raise ErroPontomais(mensagem("regra_invalida"))
+            continue
+        gatilho = regra.get("gatilho")
+        minutos = regra.get("minutos")
+        if (gatilho not in ("banco_abaixo", "banco_acima", "entrada_ausente", "saida_ausente")
+                or regra.get("acao") not in ("notificacao", "painel")
+                or type(regra.get("ativo")) is not bool or type(minutos) is not int
+                or (gatilho.startswith("banco_") and not 1 <= minutos <= 59999)
+                or (gatilho.endswith("_ausente") and not 0 <= minutos <= 60)):
+            raise ErroPontomais(mensagem("regra_invalida"))
+    return regras
+
+
+def salvar_regras(regras):
+    validar_regras(regras)
+    destino = arquivo_regras()
+    try:
+        anteriores = {r["id"]: r for r in json.loads(destino.read_text(encoding="utf-8"))} if destino.exists() else {}
+    except (OSError, ValueError, TypeError, KeyError):
+        raise ErroPontomais(mensagem("regras_leitura"))
+    destino.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(destino.parent, 0o700)
+    temporario = destino.with_suffix(".tmp")
+    descritor = os.open(temporario, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.fchmod(descritor, 0o600)
+    with os.fdopen(descritor, "w", encoding="utf-8") as arquivo:
+        json.dump(regras, arquivo, ensure_ascii=False)
+    os.replace(temporario, destino)
+    novas = {r["id"]: r for r in regras}
+    alteradas = {identificador for identificador, antiga in anteriores.items() if novas.get(identificador) != antiga}
+    if alteradas:
+        cache = carregar_cache()
+        travas = cache.get("travas_regras")
+        if isinstance(travas, dict):
+            for identificador in alteradas:
+                travas.pop(identificador, None)
+            salvar_cache(cache)
+
+
+def carregar_regras():
+    destino = arquivo_regras()
+    if destino.exists():
+        try:
+            return validar_regras(json.loads(destino.read_text(encoding="utf-8")))
+        except (OSError, ValueError, ErroPontomais):
+            raise ErroPontomais(mensagem("regras_leitura"))
+    settings = arquivo_settings()
+    try:
+        dados = tomllib.loads(settings.read_text(encoding="utf-8")) if settings.exists() else {}
+    except (OSError, ValueError):
+        raise ErroPontomais(mensagem("regras_leitura"))
+    antigos = dados.get("plugin_settings", {}).get("alepspizzetti/pontomais", {}).get("alertas", [])
+    if not isinstance(antigos, list):
+        raise ErroPontomais(mensagem("regras_leitura"))
+    if settings.exists():
+        backup = backup_settings()
+        backup.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(backup.parent, 0o700)
+        if not backup.exists():
+            shutil.copy2(settings, backup)
+            os.chmod(backup, 0o600)
+    preferencias = arquivo_regras().parent / "preferencias.json"
+    if preferencias.exists():
+        backup = backup_settings().parent / "preferencias.json.pre-alert-editor"
+        if not backup.exists():
+            shutil.copy2(preferencias, backup)
+            os.chmod(backup, 0o600)
+    regras = []
+    for texto in antigos:
+        parsed, erros = validar_alertas([texto])
+        regra = {"id": uuid.uuid4().hex, "acao": "notificacao", "ativo": True}
+        if erros:
+            regra.update(gatilho="legado_invalido", origem=str(texto), ativo=False)
+        elif parsed[0][0] == "banco":
+            regra.update(gatilho="banco_abaixo" if parsed[0][1] == "<=" else "banco_acima", minutos=abs(parsed[0][2]))
+        else:
+            regra.update(gatilho=parsed[0][0] + "_ausente", minutos=parsed[0][2])
+        regras.append(regra)
+    salvar_regras(regras)
+    return regras
 
 
 def ler_segredo(atributo):
@@ -732,6 +842,70 @@ def notificar_banco(cache, regras, saldo, fresco):
         salvar_cache(cache)
 
 
+def aplicar_acao(cache, regra, texto, chave):
+    if regra["acao"] == "notificacao":
+        return enviar_notificacao(chave, texto)
+    avisos = cache.get("avisos_painel")
+    if not isinstance(avisos, list):
+        avisos = []
+    if not any(aviso.get("id") == chave for aviso in avisos if isinstance(aviso, dict)):
+        avisos.append({"id": chave, "texto": texto})
+        cache["avisos_painel"] = avisos[-12:]
+        salvar_cache(cache)
+    return True
+
+
+def avaliar_regras_banco(cache, regras, saldo, fresco):
+    if not fresco or type(saldo) is not int:
+        return
+    travas = cache.get("travas_regras")
+    if not isinstance(travas, dict):
+        travas = {}
+    mudou = False
+    vistas = set()
+    for regra in regras:
+        if not regra["ativo"] or not regra["gatilho"].startswith("banco_"):
+            continue
+        assinatura = (regra["gatilho"], regra["minutos"], regra["acao"])
+        if assinatura in vistas:
+            continue
+        vistas.add(assinatura)
+        chave = regra["id"]
+        atingiu = saldo <= -regra["minutos"] if regra["gatilho"] == "banco_abaixo" else saldo >= regra["minutos"]
+        if not atingiu and travas.pop(chave, None):
+            mudou = True
+        elif atingiu and not travas.get(chave) and aplicar_acao(cache, regra, mensagem("alerta_banco"), None if regra["acao"] == "notificacao" else "regra-" + chave):
+            travas[chave] = True
+            mudou = True
+    if mudou:
+        cache["travas_regras"] = travas
+        salvar_cache(cache)
+
+
+def avaliar_regras_batida(cache, agora, regras, offline):
+    if offline or cache.get("dia") != agora.date().isoformat():
+        return
+    periodos, batidas = cache.get("periodos"), cache.get("batidas")
+    if (not isinstance(periodos, list) or not periodos or not all(isinstance(p, dict) for p in periodos)
+            or minutos_dos_periodos([{"enter_time": p.get("entrada"), "leave_time": p.get("saida")} for p in periodos]) is None
+            or not isinstance(batidas, list) or not all(horario_valido(h) for h in batidas)):
+        return
+    indice = len(batidas) // 2
+    if indice >= len(periodos):
+        return
+    tipo = "saida" if len(batidas) % 2 else "entrada"
+    alvo = parse_horario(periodos[indice][tipo], agora.date())
+    vistas = set()
+    for regra in regras:
+        if regra["ativo"] and regra["gatilho"] == tipo + "_ausente" and agora >= alvo + timedelta(minutes=regra["minutos"]):
+            assinatura = (regra["gatilho"], regra["minutos"], regra["acao"])
+            if assinatura in vistas:
+                continue
+            vistas.add(assinatura)
+            marcador = f"aviso-{agora.date().isoformat()}-{indice}-{tipo}" if regra["acao"] == "notificacao" else f"regra-{regra['id']}-{agora.date().isoformat()}-{indice}"
+            aplicar_acao(cache, regra, mensagem("notificacao_" + tipo), marcador)
+
+
 def notificar_alertas_batida(cache, agora, regras, offline):
     if offline or cache.get("dia") != agora.date().isoformat():
         return
@@ -887,7 +1061,8 @@ def executar(jornada, ttl, forcar, agora=None, inicio=None, fim=None, dias=7,
     dia = agora.date()
     inicio_historico, fim_historico, quantidade = periodo_historico(dia, inicio, fim, dias)
     jornada_configurada_min = parse_duracao(jornada)
-    regras, erros_alertas = validar_alertas(alertas if alertas is not None else [])
+    regras, erros_alertas = validar_alertas(alertas) if alertas is not None else ([], [])
+    regras_novas = carregar_regras() if alertas is None else []
     cache = carregar_cache()
     if somente_cache:
         if not snapshot_de_hoje(cache, dia):
@@ -928,6 +1103,9 @@ def executar(jornada, ttl, forcar, agora=None, inicio=None, fim=None, dias=7,
     notificar_batida(cache, agora, lembretes, antecedencia, atraso, offline)
     notificar_alertas_batida(cache, agora, regras, offline)
     notificar_banco(cache, regras, cache.get("banco_min"), banco_fresco and not offline)
+    avaliar_regras_batida(cache, agora, regras_novas, offline)
+    avaliar_regras_banco(cache, regras_novas, cache.get("banco_min"), banco_fresco and not offline)
+    resultado["avisos_painel"] = cache.get("avisos_painel") if isinstance(cache.get("avisos_painel"), list) else []
     return resultado
 
 
@@ -992,7 +1170,7 @@ def invalidar_cache():
 
 def acao_calcular(argumentos):
     try:
-        alertas = json.loads(argumentos.alertas)
+        alertas = json.loads(argumentos.alertas) if argumentos.alertas is not None else None
     except (TypeError, ValueError):
         alertas = ""
     return executar_seguro(argumentos.jornada, argumentos.ttl, argumentos.atualizar, argumentos.inicio, argumentos.fim, argumentos.dias,
@@ -1025,7 +1203,30 @@ def acao_apagar(argumentos):
     return {"credenciais": status_credenciais()}
 
 
-ACOES = {"calcular": acao_calcular, "status": acao_status, "salvar": acao_salvar, "apagar": acao_apagar}
+def acao_alertas_listar(_argumentos):
+    try:
+        return {"regras": carregar_regras()}
+    except ErroPontomais as erro:
+        return montar_erro(str(erro))
+
+
+def acao_alertas_salvar(argumentos):
+    try:
+        salvar_regras(json.loads(argumentos.regras))
+        return {"regras": carregar_regras()}
+    except (ValueError, ErroPontomais, OSError) as erro:
+        return montar_erro(str(erro))
+
+
+def acao_alertas_dispensar(argumentos):
+    cache = carregar_cache()
+    cache["avisos_painel"] = [a for a in cache.get("avisos_painel", []) if isinstance(a, dict) and a.get("id") != argumentos.id_aviso]
+    salvar_cache(cache)
+    return {"avisos_painel": cache["avisos_painel"]}
+
+
+ACOES = {"calcular": acao_calcular, "status": acao_status, "salvar": acao_salvar, "apagar": acao_apagar,
+         "alertas-listar": acao_alertas_listar, "alertas-salvar": acao_alertas_salvar, "alertas-dispensar": acao_alertas_dispensar}
 
 
 def ler_argumentos(argv):
@@ -1037,7 +1238,9 @@ def ler_argumentos(argv):
     analisador.add_argument("--lembretes", choices=("true", "false"), help="configuração dos lembretes")
     analisador.add_argument("--antecedencia", type=int, default=5, help="minutos antes da entrada")
     analisador.add_argument("--atraso", type=int, default=10, help="minutos após a saída")
-    analisador.add_argument("--alertas", default="[]", help="lista JSON de alertas configurados")
+    analisador.add_argument("--alertas", help="lista legada de alertas")
+    analisador.add_argument("--regras", default="[]", help="regras estruturadas em JSON")
+    analisador.add_argument("--id-aviso", default="", help="identificador do aviso")
     analisador.add_argument("--somente-cache", action="store_true", help="recalcula sem rede")
     analisador.add_argument("--atualizar", action="store_true", help="ignora o cache e consulta a API")
     analisador.add_argument("--dias", type=int, default=7, help="histórico dos últimos 7 ou 30 dias")

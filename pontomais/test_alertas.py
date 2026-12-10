@@ -1,5 +1,8 @@
 import os
 import tempfile
+import shutil
+import subprocess
+from pathlib import Path
 import unittest
 from datetime import datetime
 from unittest import mock
@@ -11,7 +14,7 @@ class AlertasTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        env = mock.patch.dict(os.environ, {"XDG_CACHE_HOME": self.temp.name})
+        env = mock.patch.dict(os.environ, {"XDG_CACHE_HOME": self.temp.name, "XDG_CONFIG_HOME": self.temp.name, "XDG_STATE_HOME": self.temp.name})
         env.start()
         self.addCleanup(env.stop)
         self.agora = datetime(2026, 12, 9, 17, 15)
@@ -108,6 +111,141 @@ class AlertasTest(unittest.TestCase):
         self.assertEqual(regras, [("saida", "+", 10)])
         self.assertEqual(len(erros), 1)
         self.assertIn("2", erros[0])
+
+    def test_crud_estruturado_migracao_e_reinicio(self):
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": self.temp.name, "XDG_STATE_HOME": self.temp.name}):
+            settings = pontomais.arquivo_settings()
+            settings.parent.mkdir(parents=True, exist_ok=True)
+            original = '[plugin_settings."alepspizzetti/pontomais"]\nalertas = ["banco >= +03:00", "saida +10m", "regra antiga"]\n'
+            settings.write_text(original)
+            preferencias = pontomais.arquivo_regras().parent / "preferencias.json"
+            preferencias.parent.mkdir(parents=True, exist_ok=True)
+            preferencias.write_bytes(b'{"lembretes": true}\n')
+            regras = pontomais.carregar_regras()
+            self.assertEqual(len(regras), 3)
+            self.assertEqual(regras[0]["gatilho"], "banco_acima")
+            self.assertEqual(regras[2]["origem"], "regra antiga")
+            self.assertEqual(pontomais.backup_settings().read_text(), original)
+            self.assertEqual((pontomais.backup_settings().parent / "preferencias.json.pre-alert-editor").read_bytes(), preferencias.read_bytes())
+            nova = {"id": "nova", "gatilho": "entrada_ausente", "minutos": 5, "acao": "painel", "ativo": True}
+            pontomais.salvar_regras(regras + [nova])
+            self.assertEqual(pontomais.carregar_regras()[-1], nova)
+            pontomais.salvar_regras([nova])
+            self.assertEqual(pontomais.carregar_regras(), [nova])
+
+    def test_acoes_distintas_latch_offline_e_erro(self):
+        regras = [{"id": "um", "gatilho": "banco_acima", "minutos": 180, "acao": "painel", "ativo": True},
+                  {"id": "dois", "gatilho": "banco_acima", "minutos": 180, "acao": "notificacao", "ativo": True}]
+        with mock.patch.object(pontomais.subprocess, "run", return_value=mock.Mock(returncode=0)) as enviar:
+            pontomais.avaliar_regras_banco(self.cache, regras, 180, True)
+            self.assertEqual(len(self.cache["avisos_painel"]), 1)
+            self.assertEqual(enviar.call_count, 1)
+            pontomais.avaliar_regras_banco(self.cache, regras, 180, False)
+            pontomais.avaliar_regras_banco(self.cache, regras, 180, True)
+            self.assertEqual(enviar.call_count, 1)
+            pontomais.avaliar_regras_banco(self.cache, regras, 179, True)
+            pontomais.avaliar_regras_banco(self.cache, regras, 180, True)
+            self.assertEqual(enviar.call_count, 2)
+        with self.assertRaises(pontomais.ErroPontomais):
+            pontomais.validar_regras([{"id": "x", "gatilho": "banco_acima", "minutos": "180", "acao": "shell", "ativo": True}])
+
+    def test_batida_estruturada_sem_escala_offline_e_reinicio(self):
+        regras = [{"id": "saida", "gatilho": "saida_ausente", "minutos": 10, "acao": "painel", "ativo": True}]
+        pontomais.avaliar_regras_batida(self.cache, self.agora, regras, True)
+        self.assertNotIn("avisos_painel", self.cache)
+        escala = self.cache.pop("periodos")
+        pontomais.avaliar_regras_batida(self.cache, self.agora, regras, False)
+        self.assertNotIn("avisos_painel", self.cache)
+        self.cache["periodos"] = escala
+        pontomais.avaliar_regras_batida(self.cache, self.agora, regras, False)
+        self.assertEqual(len(pontomais.carregar_cache()["avisos_painel"]), 1)
+        recarregado = pontomais.carregar_cache()
+        pontomais.avaliar_regras_batida(recarregado, self.agora, regras, False)
+        self.assertEqual(len(recarregado["avisos_painel"]), 1)
+        recarregado["batidas"].append("17:00")
+        pontomais.avaliar_regras_batida(recarregado, self.agora, regras, False)
+        self.assertEqual(len(recarregado["avisos_painel"]), 1)
+
+    def test_regras_equivalentes_nao_duplicam_acao(self):
+        regras = [{"id": chave, "gatilho": "banco_acima", "minutos": 180, "acao": "notificacao", "ativo": True} for chave in ("a", "b")]
+        with mock.patch.object(pontomais.subprocess, "run", return_value=mock.Mock(returncode=0)) as enviar:
+            pontomais.avaliar_regras_banco(self.cache, regras, 180, True)
+            enviar.assert_called_once()
+
+    def test_erro_de_gravacao_preserva_regras(self):
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": self.temp.name}):
+            primeira = [{"id": "a", "gatilho": "banco_acima", "minutos": 60, "acao": "painel", "ativo": True}]
+            pontomais.salvar_regras(primeira)
+            with self.assertRaises(pontomais.ErroPontomais):
+                pontomais.salvar_regras([{"id": "a", "gatilho": "saida_ausente", "minutos": 61, "acao": "painel", "ativo": True}])
+            self.assertEqual(pontomais.carregar_regras(), primeira)
+
+    def test_edicao_rearma_nova_condicao(self):
+        primeira = {"id": "a", "gatilho": "banco_acima", "minutos": 180, "acao": "notificacao", "ativo": True}
+        pontomais.salvar_regras([primeira])
+        with mock.patch.object(pontomais.subprocess, "run", return_value=mock.Mock(returncode=0)) as enviar:
+            pontomais.avaliar_regras_banco(self.cache, [primeira], 180, True)
+            editada = {**primeira, "minutos": 120}
+            pontomais.salvar_regras([editada])
+            recarregado = pontomais.carregar_cache()
+            pontomais.avaliar_regras_banco(recarregado, [editada], 180, True)
+            self.assertEqual(enviar.call_count, 2)
+
+    @unittest.skipUnless(shutil.which("lua"), "Lua não instalado")
+    def test_editor_visual_cria_edita_desativa_e_remove(self):
+        caminho = str(Path(__file__).with_name("alertas.luau"))
+        script = r'''
+          local tree, stored, sent
+          ui = setmetatable({}, {__index=function(_, kind) return function(props, children)
+            return {kind=kind, props=props or {}, children=children or {}}
+          end end})
+          panel = {render=function(t) tree=t end, close=function() end}
+          local function find(kind, label, node)
+            node=node or tree
+            if node.kind==kind and (not label or node.props.text==label) then return node end
+            for _,child in ipairs(node.children or {}) do
+              local found=find(kind,label,child); if found then return found end
+            end
+          end
+          stored = {}
+          noctalia = {
+            pluginDir=function() return "." end, nowMs=function() return 1234 end,
+            state={set=function() end},
+            json={encode=function(v) sent=v; return "encoded" end,
+              decode=function(v) return v=="saved" and {regras=stored} or {regras=stored} end},
+            runAsync=function(argv,callback)
+              if argv[3]=="alertas-salvar" then stored=sent; callback({stdout="saved"})
+              else callback({stdout="list"}) end
+              return true
+            end,
+          }
+          package.preload["./i18n.luau"]=function() return {
+            tr=function(key) return key end, backendIdioma="pt-BR"} end
+          dofile(PATH)
+          onOpen()
+          find("button","editor.criar").props.onClick()
+          find("select").props.onChange("3")
+          find("input").props.onChange("10")
+          local selects={}
+          local function collect(node)
+            if node.kind=="select" then table.insert(selects,node) end
+            for _,child in ipairs(node.children or {}) do collect(child) end
+          end
+          collect(tree)
+          selects[2].props.onChange("1")
+          find("button","editor.salvar").props.onClick()
+          assert(#stored==1 and stored[1].gatilho=="saida_ausente" and stored[1].acao=="painel" and stored[1].minutos==10)
+          find("toggle").props.onChange("false")
+          assert(stored[1].ativo==false)
+          find("button","editor.editar").props.onClick()
+          find("input").props.onChange("15")
+          find("button","editor.salvar").props.onClick()
+          assert(stored[1].minutos==15)
+          find("button","editor.remover").props.onClick()
+          assert(#stored==0)
+        '''.replace("PATH", '"' + caminho + '"')
+        resultado = subprocess.run(["lua", "-"], input=script, text=True, capture_output=True)
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 id = "alepspizzetti/pontomais"
 name = "Pontomais"
-version = "0.1.0"
+version = "0.1.1"
 plugin_api = 60
 author = "alepspizzetti"
 license = "MIT"
@@ -33,13 +33,6 @@ description_key = "settings.atraso.description"
 default = 10
 min = 0
 max = 30
-
-[[setting]]
-key = "alertas"
-type = "string_list"
-label_key = "settings.alertas.label"
-description_key = "settings.alertas.description"
-default = []
 
 [[setting]]
 key = "sincronizacao_min"
@@ -89,3 +82,14 @@ placement = "floating"
 position = "auto"
 open_near_click = true
 keyboard_focus = "exclusive"
+
+[[panel]]
+id = "alertas"
+entry = "alertas.luau"
+width = 460
+height = 560
+placement = "floating"
+position = "auto"
+open_near_click = true
+keyboard_focus = "exclusive"
+dismiss_on_outside_click = false

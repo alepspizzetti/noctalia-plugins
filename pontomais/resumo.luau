@@ -1,6 +1,7 @@
 --!nonstrict
 local i18n = require("./i18n.luau")
 local SCRIPT = noctalia.pluginDir() .. "/pontomais.py"
+local ID_ALERTAS = "alepspizzetti/pontomais:alertas"
 local resultado = nil
 local ocupado = false
 local periodo = "7"
@@ -149,6 +150,7 @@ local function render()
   local linhas = {
     ui.row({ gap = 8, align = "center" }, {
       ui.label({ text = tr("titulo"), fontSize = 16, fontWeight = "bold", flexGrow = 1 }),
+      ui.button({ text = tr("editar_alertas"), variant = "secondary", onClick = function() noctalia.togglePanel(ID_ALERTAS) end }),
       ui.button({ text = tr("atualizar"), variant = "primary", enabled = not ocupado and (periodo ~= "custom" or (inicioDigitado ~= "" and fimDigitado ~= "")), onClick = "onAtualizar" }),
       ui.button({ text = tr("fechar"), variant = "ghost", onClick = "onFechar" }),
     }),
@@ -190,6 +192,20 @@ local function render()
     for _, item in ipairs(resumoPeriodo(resultado)) do table.insert(linhas, item) end
     for _, item in ipairs(evolucaoBanco(resultado)) do table.insert(linhas, item) end
     table.insert(linhas, titulo("alertas"))
+    for _, aviso in ipairs(resultado.avisos_painel or {}) do
+      table.insert(linhas, ui.row({ gap = 8, align = "center" }, {
+        ui.label({ text = aviso.texto or "", color = "primary", flexGrow = 1, maxLines = 2 }),
+        ui.button({ text = tr("dispensar"), variant = "ghost", onClick = function()
+          noctalia.runAsync({ "python3", SCRIPT, "alertas-dispensar", "--id-aviso=" .. (aviso.id or "") }, function(resposta)
+            local saida = noctalia.json.decode(resposta.stdout or "")
+            if type(saida) == "table" and type(saida.avisos_painel) == "table" then
+              resultado.avisos_painel = saida.avisos_painel
+              render()
+            end
+          end)
+        end }),
+      }))
+    end
     if #(resultado.alertas or {}) == 0 then table.insert(linhas, ui.label({ text = tr("sem_alertas") })) end
     for _, alerta in ipairs(resultado.alertas or {}) do table.insert(linhas, ui.label({ text = i18n.tr("alerta." .. alerta) })) end
     if resultado.historico_desatualizado then

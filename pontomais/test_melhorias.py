@@ -18,7 +18,7 @@ class MelhoriasTest(unittest.TestCase):
     def setUp(self):
         self.pasta = tempfile.TemporaryDirectory()
         self.addCleanup(self.pasta.cleanup)
-        ambiente = mock.patch.dict(os.environ, {"XDG_CACHE_HOME": self.pasta.name, "XDG_CONFIG_HOME": self.pasta.name})
+        ambiente = mock.patch.dict(os.environ, {"XDG_CACHE_HOME": self.pasta.name, "XDG_CONFIG_HOME": self.pasta.name, "XDG_STATE_HOME": self.pasta.name})
         ambiente.start()
         self.addCleanup(ambiente.stop)
         self.agora = datetime(2026, 12, 9, 14, 0)
@@ -170,8 +170,8 @@ class MelhoriasTest(unittest.TestCase):
         import tomllib
         manifesto = tomllib.loads(Path(__file__).with_name("plugin.toml").read_text())
         campos = {item["key"]: item for item in manifesto["setting"]}
-        self.assertEqual(set(campos), {"lembretes", "antecedencia", "atraso", "alertas", "sincronizacao_min", "idioma"})
-        self.assertEqual((campos["alertas"]["type"], campos["alertas"]["default"]), ("string_list", []))
+        self.assertEqual(set(campos), {"lembretes", "antecedencia", "atraso", "sincronizacao_min", "idioma"})
+        self.assertIn("alertas", {item["id"] for item in manifesto["panel"]})
         self.assertEqual((campos["lembretes"]["type"], campos["sincronizacao_min"]["min"],
                           campos["sincronizacao_min"]["max"]), ("bool", 5, 60))
         self.assertEqual({opcao["value"] for opcao in campos["idioma"]["options"]},

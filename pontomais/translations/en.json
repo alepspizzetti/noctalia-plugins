@@ -3,7 +3,6 @@
     "lembretes": {"label": "Punch reminders", "description": "Noctalia notifications only with confirmed periods for today."},
     "antecedencia": {"label": "Entry advance (min)", "description": "From 0 to 15 minutes before the planned entry."},
     "atraso": {"label": "Exit delay (min)", "description": "From 0 to 30 minutes after the planned exit if the punch is still missing."},
-    "alertas": {"label": "Custom alerts", "description": "Add one rule per item: banco <= -02:00, banco >= +03:00, entrada +5m, or saida +10m. Up to 12 rules; punches from 0 to 60 min."},
     "sincronizacao_min": {"label": "API sync interval (min)", "description": "From 5 to 60 minutes between Pontomais requests; the local counter keeps updating every minute."},
     "idioma": {"label": "Plugin language", "description": "Language for the widget and panels. System follows Noctalia.", "system": "System", "pt-BR": "Portuguese", "en": "English"},
     "intervalo": {
@@ -103,6 +102,17 @@
     "falha_execucao": "Could not run pontomais.py.",
     "apagado": "Credentials deleted."
   },
+  "editor": {
+    "titulo": "Alert rules", "descricao": "Choose when to alert and what to do. Up to 12 rules.",
+    "criar": "Create rule", "vazio": "No rules yet.", "gatilho": "TRIGGER",
+    "banco_abaixo": "Official time bank balance at or below", "banco_acima": "Official time bank balance at or above",
+    "entrada_ausente": "Missing clock-in after", "saida_ausente": "Missing clock-out after",
+    "limite": "Threshold (H:MM)", "duracao": "Minutes after planned time", "minutos": "min",
+    "acao": "WHAT TO DO", "notificacao": "Desktop notification", "painel": "Persistent summary notice",
+    "ativo": "Active", "inativo": "Inactive", "editar": "Edit", "remover": "Remove",
+    "salvar": "Save", "cancelar": "Cancel", "fechar": "Close", "falha": "Could not save alert rules.",
+    "valor_invalido": "Enter a valid threshold or 0 to 60 minutes.", "legada": "Invalid old rule, edit to enable"
+  },
   "resumo": {
     "offline": "Offline · stale data since",
     "sincronizacao": "Last sync",
@@ -137,6 +147,8 @@
     "faltante": "Missing hours",
     "banco_dia": "Daily time bank",
     "alertas": "Alerts",
+    "editar_alertas": "Alert rules",
+    "dispensar": "Dismiss",
     "sem_alertas": "No alerts",
     "grafico": "Chart and history",
     "legenda": "Official worked vs planned. Missing data has no bar.",

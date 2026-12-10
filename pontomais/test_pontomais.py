@@ -497,7 +497,7 @@ class CacheTest(unittest.TestCase):
 
     def setUp(self):
         self.pasta = tempfile.TemporaryDirectory()
-        ambiente = mock.patch.dict(os.environ, {"XDG_CACHE_HOME": self.pasta.name})
+        ambiente = mock.patch.dict(os.environ, {"XDG_CACHE_HOME": self.pasta.name, "XDG_CONFIG_HOME": self.pasta.name, "XDG_STATE_HOME": self.pasta.name})
         ambiente.start()
         self.addCleanup(ambiente.stop)
         self.addCleanup(self.pasta.cleanup)
@@ -608,7 +608,7 @@ class CacheTest(unittest.TestCase):
 class CredenciaisTest(unittest.TestCase):
     def setUp(self):
         self.pasta = tempfile.TemporaryDirectory()
-        ambiente = mock.patch.dict(os.environ, {"XDG_CACHE_HOME": self.pasta.name})
+        ambiente = mock.patch.dict(os.environ, {"XDG_CACHE_HOME": self.pasta.name, "XDG_CONFIG_HOME": self.pasta.name, "XDG_STATE_HOME": self.pasta.name})
         ambiente.start()
         self.addCleanup(ambiente.stop)
         self.addCleanup(self.pasta.cleanup)
