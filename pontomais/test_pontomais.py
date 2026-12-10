@@ -270,6 +270,7 @@ class WidgetTest(unittest.TestCase):
               return true
             end,
             setUpdateInterval=function() end,
+            nowMs=function() return 1000000000000 end,
           }
           barWidget={setText=function(value) texto=value end,
             setColor=function() end, setTooltip=function() end}
@@ -398,6 +399,7 @@ class WidgetTest(unittest.TestCase):
             json = {decode = function() return result end},
             runAsync = function(_, callback) callback({stdout = "ok"}); return true end,
             setUpdateInterval = function() end,
+            nowMs = function() return 1000000000000 end,
             togglePanel = function(id) opened = id end,
           }
           barWidget = {
@@ -702,8 +704,11 @@ class CredenciaisTest(unittest.TestCase):
         self.assertFalse(pontomais.teve_erro(saida))
 
     def test_status_nao_expoe_valores(self):
-        with mock.patch.object(pontomais, "segredo_existe", side_effect=[True, False]):
-            self.assertEqual(pontomais.acao_status(self.argumentos("status")), {"credenciais": {"cpf": True, "senha": False}})
+        with mock.patch.object(pontomais, "segredo_existe", side_effect=[True, False]), \
+             mock.patch.object(pontomais, "carregar_preferencias", return_value=pontomais.PREFERENCIAS_PADRAO):
+            self.assertEqual(pontomais.acao_status(self.argumentos("status")),
+                             {"credenciais": {"cpf": True, "senha": False},
+                              "preferencias": pontomais.PREFERENCIAS_PADRAO})
 
     def test_acao_padrao_e_calcular(self):
         self.assertEqual(self.argumentos().acao, "calcular")

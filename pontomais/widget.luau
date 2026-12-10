@@ -3,21 +3,20 @@ local SCRIPT = noctalia.pluginDir() .. "/pontomais.py"
 local ID_PAINEL = "alepspizzetti/pontomais:credenciais"
 local ID_RESUMO = "alepspizzetti/pontomais:resumo"
 local jornada = noctalia.getConfig("jornada")
-local intervalo = noctalia.getConfig("intervalo")
-local lembretes = noctalia.getConfig("lembretes")
-local antecedencia = noctalia.getConfig("antecedencia")
-local atraso = noctalia.getConfig("atraso")
+local preferencias = { sincronizacao_min = 5 }
+local preferenciasCarregadas = false
+local carregandoPreferencias = false
 
-local busy = false
+local busyLocal = false
+local busySync = false
+local tick
+local ultimaTentativaMs = 0
 local ultimoAviso = noctalia.state.get("atualizar")
 
-local function comando(forcar)
+local function comando(forcar, somenteCache)
   local argv = { "python3", SCRIPT, "--jornada", jornada }
-  if lembretes == true then
-    table.insert(argv, "--lembretes")
-    table.insert(argv, "--antecedencia=" .. tostring(antecedencia))
-    table.insert(argv, "--atraso=" .. tostring(atraso))
-  end
+  table.insert(argv, "--ttl=" .. tostring(preferencias.sincronizacao_min * 60))
+  if somenteCache then table.insert(argv, "--somente-cache") end
   if forcar then
     table.insert(argv, "--atualizar")
   end
@@ -73,7 +72,7 @@ local function corDe(resultado)
   if resultado.estado == "sem_batidas" then
     return "on_surface"
   end
-  local restante = resultado.restante_min
+  local restante = resultado.ate_saida_min or resultado.restante_min
   if type(restante) == "number" and restante >= -10 and restante <= 10 then
     return "#ffff00"
   end
@@ -103,25 +102,66 @@ local function interpretar(resposta)
   return resultado
 end
 
-local function atualizar(forcar)
-  if busy then
+local function atualizar(forcar, somenteCache, apos)
+  if somenteCache and busyLocal or not somenteCache and busySync then
     return
   end
-  busy = true
-  local aceito = noctalia.runAsync(comando(forcar), function(resposta)
-    busy = false
-    mostrar(interpretar(resposta))
+  if somenteCache then busyLocal = true else busySync = true end
+  local aceito = noctalia.runAsync(comando(forcar, somenteCache), function(resposta)
+    if somenteCache then busyLocal = false else busySync = false end
+    local resultado = interpretar(resposta)
+    mostrar(resultado)
+    if apos then apos(resultado) end
+    if not somenteCache then tick() end
   end, 60000)
   if not aceito then
-    busy = false
+    if somenteCache then busyLocal = false else busySync = false end
     mostrar(falhaDeExecucao({ stderr = noctalia.tr("erro.python") }))
   end
+end
+
+local function sincronizar(forcar)
+  ultimaTentativaMs = noctalia.nowMs()
+  atualizar(forcar, false)
+end
+
+tick = function()
+  atualizar(false, true, function(resultado)
+    local agora = noctalia.nowMs()
+    local intervaloMs = preferencias.sincronizacao_min * 60000
+    local ultimaBuscaMs = (resultado.buscado_em or 0) * 1000
+    if agora - ultimaTentativaMs >= intervaloMs and (resultado.estado == "erro" or agora - ultimaBuscaMs >= intervaloMs) then
+      sincronizar(false)
+    end
+  end)
+end
+
+local function carregarPreferencias()
+  if carregandoPreferencias then return end
+  carregandoPreferencias = true
+  local aceito = noctalia.runAsync({ "python3", SCRIPT, "preferencias" }, function(resposta)
+    carregandoPreferencias = false
+    local saida = noctalia.json.decode(resposta.stdout or "")
+    if type(saida) == "table" and type(saida.preferencias) == "table" then
+      preferencias = saida.preferencias
+    end
+    preferenciasCarregadas = true
+    tick()
+  end)
+  if not aceito then carregandoPreferencias = false end
 end
 
 noctalia.state.watch("atualizar", function(valor)
   if valor ~= ultimoAviso then
     ultimoAviso = valor
-    atualizar(false)
+    sincronizar(true)
+  end
+end)
+noctalia.state.watch("preferencias", function(valor)
+  if type(valor) == "table" then
+    preferencias = valor
+    preferenciasCarregadas = true
+    tick()
   end
 end)
 noctalia.state.watch("resultado_painel", function(resultado)
@@ -129,11 +169,11 @@ noctalia.state.watch("resultado_painel", function(resultado)
 end)
 noctalia.state.set("jornada_widget", jornada)
 
-noctalia.setUpdateInterval(intervalo * 1000)
+noctalia.setUpdateInterval(60000)
 barWidget.setText("...")
 
 function update()
-  atualizar(false)
+  if not preferenciasCarregadas then carregarPreferencias() else tick() end
 end
 
 function onClick()

@@ -23,6 +23,7 @@ TTL_HISTORICO = 1800
 JORNADA_PADRAO = "8:48"
 SERVICO_KEYRING = "pontomais"
 NOME_CACHE = "noctalia-pontomais"
+PREFERENCIAS_PADRAO = {"lembretes": False, "antecedencia": 5, "atraso": 10, "sincronizacao_min": 5}
 
 
 class ErroPontomais(Exception):
@@ -97,13 +98,37 @@ def calcular(batidas, agora, jornada_min, origem_jornada="configurada", banco_mi
     trabalhado = somar_trabalhado(batidas, agora)
     restante = jornada_min - trabalhado
     estado = definir_estado(batidas, restante)
-    saida = agora + timedelta(minutes=restante) if estado in ("trabalhando", "fora") else None
+    pausa = pausa_planejada_restante(periodos, batidas, agora) if restante > 0 else 0
+    ate_saida = restante + pausa
+    saida = agora + timedelta(minutes=ate_saida) if estado in ("trabalhando", "fora") else None
     resultado = montar_resultado(estado, batidas, trabalhado, restante, jornada_min, saida, origem_jornada, banco_min)
+    if estado in ("trabalhando", "fora"):
+        resultado["barra"] = formatar_duracao(ate_saida)
+        resultado["ate_saida_min"] = ate_saida
     if offline and estado == "encerrada" and periodos and horario_valido(periodos[-1].get("saida")):
         ultimo = parse_horario(periodos[-1]["saida"], agora.date())
         if batidas[-1] >= ultimo:
             resultado["barra"] = "~" + resultado["barra"]
     return resultado
+
+
+def pausa_planejada_restante(periodos, batidas, agora):
+    if not isinstance(periodos, list) or len(periodos) < 2:
+        return 0
+    convertidos = [{"enter_time": p.get("entrada"), "leave_time": p.get("saida")}
+                   for p in periodos if isinstance(p, dict)]
+    if len(convertidos) != len(periodos) or minutos_dos_periodos(convertidos) is None:
+        return 0
+    limites = []
+    for anterior, proximo in zip(periodos, periodos[1:]):
+        fim = parse_horario(anterior["saida"], agora.date())
+        inicio = parse_horario(proximo["entrada"], agora.date())
+        if inicio <= fim or (limites and fim < limites[-1][1]):
+            return 0
+        limites.append((fim, inicio))
+    concluidos = max(0, (len(batidas) - 1) // 2)
+    return sum(max(0, int((inicio - max(agora, fim)).total_seconds() // 60))
+               for fim, inicio in limites[concluidos:] if inicio > agora)
 
 
 def texto_da_barra(estado, restante):
@@ -146,6 +171,49 @@ def pasta_cache():
 
 def arquivo_cache():
     return pasta_cache() / "estado.json"
+
+
+def arquivo_preferencias():
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(Path.home(), ".config")
+    return Path(base) / NOME_CACHE / "preferencias.json"
+
+
+def validar_preferencias(preferencias):
+    if not isinstance(preferencias, dict) or set(preferencias) != set(PREFERENCIAS_PADRAO):
+        raise ErroPontomais("Preferências inválidas.")
+    if type(preferencias["lembretes"]) is not bool:
+        raise ErroPontomais("Lembretes devem ser ligados ou desligados.")
+    for chave, menor, maior in (("antecedencia", 0, 15), ("atraso", 0, 30), ("sincronizacao_min", 5, 60)):
+        valor = preferencias[chave]
+        if type(valor) is not int or not menor <= valor <= maior:
+            raise ErroPontomais(f"{chave} deve estar entre {menor} e {maior} minutos.")
+    return preferencias
+
+
+def carregar_preferencias():
+    try:
+        return validar_preferencias(json.loads(arquivo_preferencias().read_text(encoding="utf-8")))
+    except FileNotFoundError:
+        return PREFERENCIAS_PADRAO.copy()
+    except (ValueError, OSError, ErroPontomais) as erro:
+        raise ErroPontomais("Não foi possível ler as preferências salvas.") from erro
+
+
+def salvar_preferencias(preferencias):
+    validar_preferencias(preferencias)
+    destino = arquivo_preferencias()
+    destino.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(destino.parent, 0o700)
+    temporario = destino.with_name(destino.name + "." + uuid.uuid4().hex + ".tmp")
+    try:
+        with os.fdopen(os.open(temporario, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as arquivo:
+            json.dump(preferencias, arquivo)
+            arquivo.flush()
+            os.fsync(arquivo.fileno())
+        os.replace(temporario, destino)
+    finally:
+        temporario.unlink(missing_ok=True)
+    return preferencias
 
 
 def carregar_cache():
@@ -641,7 +709,7 @@ def atualizar_cache(cache, dia, agora, forcar=False):
 
 def garantir_batidas(cache, dia, agora, ttl, forcar):
     if not forcar and cache_vale(cache, dia, agora, ttl):
-        return False
+        return bool(cache.get("sincronizacao_offline"))
     if not forcar and falha_recente(cache, agora, ttl):
         raise ErroLogin(cache["falha_login"]["mensagem"])
     try:
@@ -649,7 +717,11 @@ def garantir_batidas(cache, dia, agora, ttl, forcar):
     except ErroRede:
         if not snapshot_de_hoje(cache, dia):
             raise
+        cache["sincronizacao_offline"] = True
+        salvar_cache(cache)
         return True
+    cache["sincronizacao_offline"] = False
+    salvar_cache(cache)
     return False
 
 
@@ -705,13 +777,22 @@ def historico_desatualizado(cache, inicio, fim, agora):
 
 
 def executar(jornada, ttl, forcar, agora=None, inicio=None, fim=None, dias=7,
-             lembretes=False, antecedencia=5, atraso=10):
+             lembretes=None, antecedencia=None, atraso=None, somente_cache=False):
     agora = agora or datetime.now()
     dia = agora.date()
     inicio_historico, fim_historico, quantidade = periodo_historico(dia, inicio, fim, dias)
     jornada_configurada_min = parse_duracao(jornada)
     cache = carregar_cache()
-    offline = garantir_batidas(cache, dia, agora, ttl, forcar)
+    if somente_cache:
+        if not snapshot_de_hoje(cache, dia):
+            raise ErroPontomais("Ainda não há batidas em cache para hoje.")
+        offline = bool(cache.get("sincronizacao_offline"))
+    else:
+        offline = garantir_batidas(cache, dia, agora, ttl, forcar)
+    preferencias = carregar_preferencias()
+    lembretes = preferencias["lembretes"] if lembretes is None else lembretes
+    antecedencia = preferencias["antecedencia"] if antecedencia is None else antecedencia
+    atraso = preferencias["atraso"] if atraso is None else atraso
     batidas = [parse_horario(horario, dia) for horario in cache["batidas"]]
     jornada_api_min = cache.get("jornada_api_min")
     jornada_min = jornada_api_min if jornada_api_min is not None else jornada_configurada_min
@@ -720,10 +801,11 @@ def executar(jornada, ttl, forcar, agora=None, inicio=None, fim=None, dias=7,
                          offline=offline, periodos=cache.get("periodos"))
     resultado["desatualizado"] = offline
     resultado["ultima_sincronizacao"] = datetime.fromtimestamp(cache["buscado_em"]).strftime("%H:%M")
+    resultado["buscado_em"] = cache["buscado_em"]
     resultado["periodos_previstos"] = cache.get("periodos")
     resultado["totais_oficiais"] = {"estado": "indisponivel"} if offline else (cache.get("totais") or {"estado": "indisponivel"})
     resultado["alertas"] = [] if offline else alertas_do_dia(batidas, agora, cache.get("periodos"), cache.get("status"))
-    resultado["historico"] = (historico_salvo(cache, inicio_historico, fim_historico) if offline else
+    resultado["historico"] = (historico_salvo(cache, inicio_historico, fim_historico) if offline or somente_cache else
                              historico_em_cache(cache, agora, inicio_historico, fim_historico, quantidade) if cache.get("sessao") else
                              historico_salvo(cache, inicio_historico, fim_historico))
     if isinstance(resultado["historico"], list):
@@ -763,10 +845,11 @@ def alertas_do_dia(batidas, agora, periodos, status):
 
 
 def executar_seguro(jornada, ttl, forcar, inicio=None, fim=None, dias=7,
-                    lembretes=False, antecedencia=5, atraso=10):
+                    lembretes=None, antecedencia=None, atraso=None, somente_cache=False):
     try:
         return executar(jornada, ttl, forcar, inicio=inicio, fim=fim, dias=dias,
-                        lembretes=lembretes, antecedencia=antecedencia, atraso=atraso)
+                        lembretes=lembretes, antecedencia=antecedencia, atraso=atraso,
+                        somente_cache=somente_cache)
     except ErroSemCredenciais as erro:
         return montar_sem_credenciais(str(erro))
     except ErroPontomais as erro:
@@ -803,11 +886,29 @@ def invalidar_cache():
 
 def acao_calcular(argumentos):
     return executar_seguro(argumentos.jornada, argumentos.ttl, argumentos.atualizar, argumentos.inicio, argumentos.fim, argumentos.dias,
-                           argumentos.lembretes, argumentos.antecedencia, argumentos.atraso)
+                           somente_cache=argumentos.somente_cache)
+
+
+def acao_preferencias(_argumentos):
+    try:
+        return {"preferencias": carregar_preferencias()}
+    except ErroPontomais as erro:
+        return montar_erro(str(erro))
+
+
+def acao_configurar(argumentos):
+    try:
+        preferencias = {"lembretes": argumentos.lembretes == "true", "antecedencia": argumentos.antecedencia,
+                        "atraso": argumentos.atraso, "sincronizacao_min": argumentos.sincronizacao_min}
+        if argumentos.lembretes not in ("true", "false"):
+            raise ErroPontomais("Lembretes devem ser true ou false.")
+        return {"preferencias": salvar_preferencias(preferencias)}
+    except ErroPontomais as erro:
+        return montar_erro(str(erro))
 
 
 def acao_status(argumentos):
-    return {"credenciais": status_credenciais()}
+    return {"credenciais": status_credenciais(), "preferencias": carregar_preferencias()}
 
 
 def acao_salvar(argumentos):
@@ -830,7 +931,8 @@ def acao_apagar(argumentos):
     return {"credenciais": status_credenciais()}
 
 
-ACOES = {"calcular": acao_calcular, "status": acao_status, "salvar": acao_salvar, "apagar": acao_apagar}
+ACOES = {"calcular": acao_calcular, "status": acao_status, "salvar": acao_salvar, "apagar": acao_apagar,
+         "preferencias": acao_preferencias, "configurar": acao_configurar}
 
 
 def ler_argumentos(argv):
@@ -838,9 +940,11 @@ def ler_argumentos(argv):
     analisador.add_argument("acao", nargs="?", default="calcular", choices=sorted(ACOES), help="padrão: calcular")
     analisador.add_argument("--jornada", default=JORNADA_PADRAO, help="jornada diária no formato H:MM")
     analisador.add_argument("--ttl", type=int, default=TTL_PADRAO, help="segundos de validade das batidas em cache")
-    analisador.add_argument("--lembretes", action="store_true", help="habilita lembretes de batida")
-    analisador.add_argument("--antecedencia", type=int, choices=range(0, 16), default=5, metavar="MIN", help="minutos antes da entrada (0 a 15)")
-    analisador.add_argument("--atraso", type=int, choices=range(0, 31), default=10, metavar="MIN", help="minutos após a saída (0 a 30)")
+    analisador.add_argument("--lembretes", choices=("true", "false"), help="configuração dos lembretes")
+    analisador.add_argument("--antecedencia", type=int, help="minutos antes da entrada")
+    analisador.add_argument("--atraso", type=int, help="minutos após a saída")
+    analisador.add_argument("--sincronizacao-min", type=int, help="intervalo de sincronização, 5 a 60 minutos")
+    analisador.add_argument("--somente-cache", action="store_true", help="recalcula sem rede")
     analisador.add_argument("--atualizar", action="store_true", help="ignora o cache e consulta a API")
     analisador.add_argument("--dias", type=int, default=7, help="histórico dos últimos 7 ou 30 dias")
     analisador.add_argument("--inicio", help="data inicial personalizada, AAAA-MM-DD")

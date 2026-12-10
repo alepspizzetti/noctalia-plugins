@@ -73,7 +73,14 @@
     "python": "Não foi possível iniciar o python3."
   },
   "painel": {
-    "titulo": "Credenciais do Pontomais",
+    "titulo": "Pontomais",
+    "preferencias": "Lembretes e sincronização",
+    "lembretes": "Lembretes de batida",
+    "antecedencia": "Antecedência da entrada",
+    "atraso": "Atraso da saída",
+    "sincronizacao_min": "Sincronizar com a API a cada",
+    "salvar_preferencias": "Salvar preferências",
+    "preferencias_salvas": "Preferências salvas.",
     "cpf": "CPF",
     "senha": "Senha",
     "cadastrado": "Cadastrado",

@@ -73,7 +73,14 @@
     "python": "Could not start python3."
   },
   "painel": {
-    "titulo": "Pontomais credentials",
+    "titulo": "Pontomais",
+    "preferencias": "Reminders and synchronization",
+    "lembretes": "Punch reminders",
+    "antecedencia": "Entry advance",
+    "atraso": "Exit delay",
+    "sincronizacao_min": "Sync with API every",
+    "salvar_preferencias": "Save preferences",
+    "preferencias_salvas": "Preferences saved.",
     "cpf": "CPF",
     "senha": "Password",
     "cadastrado": "Saved",

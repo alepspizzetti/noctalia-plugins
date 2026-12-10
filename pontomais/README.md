@@ -40,7 +40,7 @@ secret-tool store --label="Pontomais CPF" service pontomais attribute cpf
 secret-tool store --label="Pontomais senha" service pontomais attribute password
 ```
 
-Depois de trocar por aqui, clique no widget com o botão esquerdo para ignorar o cache e o bloqueio de 5 minutos depois de um login recusado.
+Depois de trocar por aqui, abra o resumo pelo botão esquerdo e clique em **Atualizar** para ignorar o cache e o bloqueio de 5 minutos depois de um login recusado.
 
 O script também guarda a sessão (token) em `$XDG_CACHE_HOME/noctalia-pontomais/estado.json` (`~/.cache/...` se a variável não existir), com permissão `0600`, junto com as batidas de hoje. Apagar a pasta é seguro: o próximo ciclo faz login de novo.
 
@@ -86,7 +86,7 @@ E inclua `pontomais` na lista de widgets da barra (`start`, `center` ou `end`).
 - **Clique esquerdo:** abre o painel de resumo perto do widget. O botão **Atualizar** nesse painel ignora o cache e consulta o Pontomais na hora.
 - **Clique direito:** abre o painel de credenciais.
 
-A barra atualiza a cada 60 segundos (configurável). As batidas, a jornada de hoje, os totais e o banco de horas são consultados a cada 5 minutos ou ao usar **Atualizar**. O histórico de 7 dias é consultado a cada 30 minutos, pois usa um GET para as batidas e até 6 GETs para os dados de cada data anterior. Entre consultas, a estimativa da barra continua mudando minuto a minuto sem rede.
+A barra recalcula a cada 60 segundos com as batidas em cache. As batidas, a jornada de hoje, os totais e o banco de horas são consultados a cada 5 a 60 minutos, conforme o painel, ou ao usar **Atualizar**. O histórico de 7 dias é consultado a cada 30 minutos, pois usa um GET para as batidas e até 6 GETs para os dados de cada data anterior. Entre consultas, a estimativa da barra continua mudando minuto a minuto sem rede.
 
 O painel tem rolagem e mostra o resumo de hoje, cada período previsto e par de batidas reais, estimativa local separada dos totais oficiais, saldo acumulado do banco e alertas. O gráfico e o histórico usam o mesmo seletor: 7 dias por padrão, últimos 30 dias ou intervalo personalizado com início e fim no formato `AAAA-MM-DD`. O personalizado aceita de 1 a 30 dias e termina, no máximo, hoje. Sábado e domingo são marcados como fim de semana, mesmo sem batidas; quando houve trabalho nesses dias, as batidas e os totais continuam visíveis.
 
@@ -106,31 +106,14 @@ O gráfico usa duas barras por data, **Trabalhado oficial** e **Previsto**, com 
 - **Totais oficiais:** mostra `regular_time`, `extra_time`, `missing_time` e `time_balance` do `work_day` somente quando `process_status.name` é `Processada`. Enquanto o dia não está processado, mostra `aguardando processamento`; se a consulta ou o campo falhar, mostra `indisponível`. A contribuição ao banco do dia é diferente do saldo acumulado em `employee.time_balance` e da estimativa de excedente da barra.
 - **Alertas:** uma batida de saída ainda aberta gera aviso de possível esquecimento somente 90 minutos após a última saída planejada. Ocorrências e espelhos pendentes são avisados somente quando `GET /api/employees/statuses/{id}` retorna `occurrences` ou `unsigned_closing_mirrors_count` como inteiros positivos; a ausência de campo ou erro de consulta não gera aviso.
 - **Histórico:** `GET /api/time_cards/work_days/current` com recorte do período selecionado fornece batidas por data; os totais e a jornada vêm do `GET /api/time_card_control/current/work_days/AAAA-MM-DD` de cada dia anterior. Um dia sem processamento não recebe totais estimados nem barra de trabalho no gráfico.
-- **Saída prevista:** agora mais o restante. O almoço **não** é somado antes de ser batido: o intervalo só entra no cálculo quando já está nas batidas. Em intervalo (último par fechado), a saída prevista assume que você volta agora.
+- **Saída prevista:** soma o trabalho restante e somente a pausa futura ou restante dos períodos confirmados pelo Pontomais. Depois da batida de retorno, a pausa real já está refletida nas horas trabalhadas e não é somada novamente. Sem períodos confiáveis, assume que o trabalho restante começa agora.
 - Depois de cumprir a jornada, a saída prevista deixa de ser exibida.
 
-Não existe configuração de almoço: como ele não entra no cálculo, o campo só confundiria.
+Não existe almoço fixo configurado: o cálculo usa somente os períodos confirmados para hoje.
 
 ## Configurações
 
-Configurações do widget, editadas onde o widget é configurado:
-
-| Configuração | Tipo | Padrão | Descrição |
-| --- | --- | --- | --- |
-| `jornada` | `string` | `8:48` | Fallback da jornada diária no formato `H:MM`, usado quando a API não trouxer a jornada de hoje. |
-| `intervalo` | `int` | `60` | Segundos entre atualizações da barra (15 a 600). Não muda o intervalo de 5 minutos da API. |
-| `lembretes` | `bool` | `false` | Habilita lembretes com períodos confirmados de hoje. |
-| `antecedencia` | `int` | `5` | Minutos antes da entrada prevista (0 a 15). |
-| `atraso` | `int` | `10` | Minutos depois da saída prevista (0 a 30). |
-
-Exemplo no `config.toml`:
-
-```toml
-[widget.pontomais]
-type = "alepspizzetti/pontomais:pontomais"
-jornada = "8:00"
-intervalo = 60
-```
+A jornada de fallback continua nas configurações do widget. Lembretes, antecedência da entrada (0 a 15 minutos), atraso da saída (0 a 30 minutos) e sincronização com a API (5 a 60 minutos) ficam no painel aberto com o botão direito. As preferências não sensíveis ficam em `~/.config/noctalia-pontomais/preferencias.json` (ou em `XDG_CONFIG_HOME`), com permissões restritas. Os padrões são lembretes desligados, 5 minutos de antecedência, 10 minutos de atraso e 5 minutos de sincronização.
 
 ## Depuração
 
@@ -149,13 +132,16 @@ python3 pontomais/pontomais.py status
 | `--dias 7` ou `--dias 30` | Período do histórico, com 7 dias como padrão. |
 | `--inicio AAAA-MM-DD --fim AAAA-MM-DD` | Período personalizado de 1 a 30 dias, sem data futura. |
 | `--ttl SEGUNDOS` | Validade das batidas em cache (padrão `300`). |
+| `--somente-cache` | Recalcula sem consultar a rede. |
 
 Ações (primeiro argumento, padrão `calcular`):
 
 | Ação | Descrição |
 | --- | --- |
 | `calcular` | Imprime o resultado do dia. |
-| `status` | Diz se CPF e senha existem no keyring, sem mostrar os valores. |
+| `status` | Diz se CPF e senha existem no keyring e mostra as preferências, sem mostrar as credenciais. |
+| `preferencias` | Mostra as preferências não sensíveis. |
+| `configurar` | Salva as preferências validadas no arquivo do plugin. |
 | `salvar --cpf=VALOR --senha=VALOR` | Grava no keyring, limpa sessão e cache e força uma atualização. Use `=` para valores que começam com `-`. |
 | `apagar` | Remove CPF e senha do keyring e limpa a sessão e o cache. |
 
