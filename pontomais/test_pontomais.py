@@ -255,7 +255,7 @@ class WidgetTest(unittest.TestCase):
             batidas={}, alertas={}, banco_horas="indisponível"}
           noctalia = {
             pluginDir=function() return "." end,
-            getConfig=function(k) return k == "intervalo" and 60 or "8:48" end,
+            getConfig=function(k) return ({jornada="8:48", lembretes=false, antecedencia=5, atraso=10, sincronizacao_min=5, idioma="system"})[k] end,
             tr=function(k) return k end,
             state={get=function() return nil end, watch=function() end, set=function() end},
             json={decode=function(s) return s == "ok" and resultado or nil end},
@@ -274,6 +274,7 @@ class WidgetTest(unittest.TestCase):
           }
           barWidget={setText=function(value) texto=value end,
             setColor=function() end, setTooltip=function() end}
+          package.preload["./i18n.luau"]=function() return {tr=noctalia.tr, trp=noctalia.trp} end
           dofile(PATH)
           update()
           assert(texto == "2h14", "barra ficou em " .. tostring(texto))
@@ -311,6 +312,7 @@ class WidgetTest(unittest.TestCase):
               return true
             end}
           panel={render=function() end, close=function() end}
+          package.preload["./i18n.luau"]=function() return {tr=noctalia.tr, trp=noctalia.trp} end
           dofile(PATH)
           onOpen()
           publicado=nil
@@ -344,6 +346,7 @@ class WidgetTest(unittest.TestCase):
             json={decode=function() return dados end},
             runAsync=function(argv,callback) comando=argv; callback({stdout="ok"}); return true end}
           panel = {render=function(tree) arvore=tree end,close=function() end}
+          package.preload["./i18n.luau"]=function() return {tr=noctalia.tr, trp=noctalia.trp} end
           dofile(PATH)
           onOpen()
           local counts = {}
@@ -391,7 +394,7 @@ class WidgetTest(unittest.TestCase):
           local result
           noctalia = {
             pluginDir = function() return "." end,
-            getConfig = function(k) return k == "intervalo" and 60 or "8:48" end,
+            getConfig = function(k) return ({jornada="8:48", lembretes=false, antecedencia=5, atraso=10, sincronizacao_min=5, idioma="system"})[k] end,
             state = {get = function() return nil end,
               watch = function(k,callback) watches[k] = callback end,
               set = function(k) if k == "resultado" then publicacoes = publicacoes + 1 end end},
@@ -407,6 +410,7 @@ class WidgetTest(unittest.TestCase):
             setTooltip = function(rows) tooltip = rows end,
             setColor = function(c) table.insert(colors, c) end,
           }
+          package.preload["./i18n.luau"]=function() return {tr=noctalia.tr, trp=noctalia.trp} end
           dofile(PATH)
           local function render(remaining, label, state)
             result = {estado = state or "encerrada", barra = label, batidas = {}, trabalhado = "0h00",
@@ -704,11 +708,9 @@ class CredenciaisTest(unittest.TestCase):
         self.assertFalse(pontomais.teve_erro(saida))
 
     def test_status_nao_expoe_valores(self):
-        with mock.patch.object(pontomais, "segredo_existe", side_effect=[True, False]), \
-             mock.patch.object(pontomais, "carregar_preferencias", return_value=pontomais.PREFERENCIAS_PADRAO):
+        with mock.patch.object(pontomais, "segredo_existe", side_effect=[True, False]):
             self.assertEqual(pontomais.acao_status(self.argumentos("status")),
-                             {"credenciais": {"cpf": True, "senha": False},
-                              "preferencias": pontomais.PREFERENCIAS_PADRAO})
+                             {"credenciais": {"cpf": True, "senha": False}})
 
     def test_acao_padrao_e_calcular(self):
         self.assertEqual(self.argumentos().acao, "calcular")

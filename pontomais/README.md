@@ -86,7 +86,7 @@ E inclua `pontomais` na lista de widgets da barra (`start`, `center` ou `end`).
 - **Clique esquerdo:** abre o painel de resumo perto do widget. O botão **Atualizar** nesse painel ignora o cache e consulta o Pontomais na hora.
 - **Clique direito:** abre o painel de credenciais.
 
-A barra recalcula a cada 60 segundos com as batidas em cache. As batidas, a jornada de hoje, os totais e o banco de horas são consultados a cada 5 a 60 minutos, conforme o painel, ou ao usar **Atualizar**. O histórico de 7 dias é consultado a cada 30 minutos, pois usa um GET para as batidas e até 6 GETs para os dados de cada data anterior. Entre consultas, a estimativa da barra continua mudando minuto a minuto sem rede.
+A barra recalcula a cada 60 segundos com as batidas em cache. As batidas, a jornada de hoje, os totais e o banco de horas são consultados a cada 5 a 60 minutos, conforme a opção na engrenagem do plugin, ou ao usar **Atualizar**. O histórico de 7 dias é consultado a cada 30 minutos, pois usa um GET para as batidas e até 6 GETs para os dados de cada data anterior. Entre consultas, a estimativa da barra continua mudando minuto a minuto sem rede.
 
 O painel tem rolagem e mostra o resumo de hoje, cada período previsto e par de batidas reais, estimativa local separada dos totais oficiais, saldo acumulado do banco e alertas. O gráfico e o histórico usam o mesmo seletor: 7 dias por padrão, últimos 30 dias ou intervalo personalizado com início e fim no formato `AAAA-MM-DD`. O personalizado aceita de 1 a 30 dias e termina, no máximo, hoje. Sábado e domingo são marcados como fim de semana, mesmo sem batidas; quando houve trabalho nesses dias, as batidas e os totais continuam visíveis.
 
@@ -101,7 +101,7 @@ O gráfico usa duas barras por data, **Trabalhado oficial** e **Previsto**, com 
 - **Offline:** se a consulta falhar, o último snapshot completo de hoje mantém as batidas e a estimativa local. O painel e o hover mostram que os dados estão desatualizados e a hora da última sincronização. A estimativa avança enquanto há entrada sem saída; o saldo acumulado e os totais oficiais ficam indisponíveis até reconectar. O histórico salvo continua visível, identificado como desatualizado. Snapshot de outro dia não é usado. O prefixo `~` aparece somente quando a última batida fechou o último período confirmado e a jornada foi cumprida; uma pausa de almoço não encerra o expediente.
 - **Resumo do período:** soma os campos oficiais dos dias com status `Processada` no período selecionado. Mostra dias processados e pendentes/sem dados. Se algum dia processado não tiver um campo válido, a soma desse campo fica indisponível. O banco do dia é contribuição, não saldo acumulado. Usa os mesmos GETs diários e o cache de 30 minutos do histórico.
 - **Evolução do banco:** guarda somente saldos oficiais obtidos de `/api/employees/current`, com data e hora locais. Mantém o último snapshot de cada dia, até 30 pontos e 90 dias, no cache privado (`0700` no diretório, `0600` no arquivo). O painel mostra até oito pontos recentes e indica lacunas entre datas; não reconstrói o saldo anterior ao primeiro snapshot.
-- **Lembretes:** a configuração do widget pode habilitar notificações internas do Noctalia. A entrada é lembrada até 15 minutos antes do horário confirmado (5 por padrão); a saída, até 30 minutos depois (10 por padrão), somente quando a batida correspondente não chegou. Não há lembrete sem períodos válidos de hoje, inclusive fim de semana ou dia sem escala. Cada evento é enviado uma vez por dia, mesmo após reiniciar o plugin; offline não gera aviso.
+- **Lembretes:** a engrenagem do plugin pode habilitar notificações internas do Noctalia. A entrada é lembrada até 15 minutos antes do horário confirmado (5 por padrão); a saída, até 30 minutos depois (10 por padrão), somente quando a batida correspondente não chegou. Não há lembrete sem períodos válidos de hoje, inclusive fim de semana ou dia sem escala. Cada evento é enviado uma vez por dia, mesmo após reiniciar o plugin; offline não gera aviso.
 - **Previsto x realizado:** mostra os períodos de `work_day.shift_day.periods` somente quando a data e todos os horários são válidos. Se `work_day` ou `periods` vier nulo, mostra somente as batidas reais, sem inventar período.
 - **Totais oficiais:** mostra `regular_time`, `extra_time`, `missing_time` e `time_balance` do `work_day` somente quando `process_status.name` é `Processada`. Enquanto o dia não está processado, mostra `aguardando processamento`; se a consulta ou o campo falhar, mostra `indisponível`. A contribuição ao banco do dia é diferente do saldo acumulado em `employee.time_balance` e da estimativa de excedente da barra.
 - **Alertas:** uma batida de saída ainda aberta gera aviso de possível esquecimento somente 90 minutos após a última saída planejada. Ocorrências e espelhos pendentes são avisados somente quando `GET /api/employees/statuses/{id}` retorna `occurrences` ou `unsigned_closing_mirrors_count` como inteiros positivos; a ausência de campo ou erro de consulta não gera aviso.
@@ -113,7 +113,7 @@ Não existe almoço fixo configurado: o cálculo usa somente os períodos confir
 
 ## Configurações
 
-A jornada de fallback continua nas configurações do widget. Lembretes, antecedência da entrada (0 a 15 minutos), atraso da saída (0 a 30 minutos) e sincronização com a API (5 a 60 minutos) ficam no painel aberto com o botão direito. As preferências não sensíveis ficam em `~/.config/noctalia-pontomais/preferencias.json` (ou em `XDG_CONFIG_HOME`), com permissões restritas. Os padrões são lembretes desligados, 5 minutos de antecedência, 10 minutos de atraso e 5 minutos de sincronização.
+A jornada de fallback continua nas configurações do widget. Em **Configurações → Plugins → Pontomais → Configure**, ficam os lembretes, a antecedência da entrada (0 a 15 minutos), o atraso da saída (0 a 30 minutos), a sincronização com a API (5 a 60 minutos) e o idioma (Sistema, Português ou Inglês). O Noctalia salva essas opções em `settings.toml`; o arquivo antigo `~/.config/noctalia-pontomais/preferencias.json` deixa de ser lido. Os padrões são lembretes desligados, 5 minutos de antecedência, 10 minutos de atraso e 5 minutos de sincronização. O clique direito continua exclusivo para credenciais.
 
 ## Depuração
 
@@ -139,9 +139,7 @@ Ações (primeiro argumento, padrão `calcular`):
 | Ação | Descrição |
 | --- | --- |
 | `calcular` | Imprime o resultado do dia. |
-| `status` | Diz se CPF e senha existem no keyring e mostra as preferências, sem mostrar as credenciais. |
-| `preferencias` | Mostra as preferências não sensíveis. |
-| `configurar` | Salva as preferências validadas no arquivo do plugin. |
+| `status` | Diz se CPF e senha existem no keyring, sem mostrar as credenciais. |
 | `salvar --cpf=VALOR --senha=VALOR` | Grava no keyring, limpa sessão e cache e força uma atualização. Use `=` para valores que começam com `-`. |
 | `apagar` | Remove CPF e senha do keyring e limpa a sessão e o cache. |
 

@@ -120,8 +120,8 @@ class MelhoriasTest(unittest.TestCase):
     def test_pausa_planejada_antes_durante_e_depois(self):
         periodos = self.cache_hoje()["periodos"]
         casos = [
-            ("11:00", ["08:00"], "6h00", "17:00"),
-            ("12:30", ["08:00", "12:00"], "4h30", "17:00"),
+            ("11:00", ["08:00"], "5h00", "17:00"),
+            ("12:30", ["08:00", "12:00"], "4h00", "17:00"),
             ("14:00", ["08:00", "12:00", "13:00"], "3h00", "17:00"),
             ("14:00", ["08:00", "12:00", "12:30"], "2h30", "16:30"),
             ("14:00", ["08:00", "12:00", "13:30"], "3h30", "17:30"),
@@ -132,10 +132,26 @@ class MelhoriasTest(unittest.TestCase):
                 reais = [pontomais.parse_horario(x, agora.date()) for x in batidas]
                 resultado = pontomais.calcular(reais, agora, 480, periodos=periodos)
                 self.assertEqual(resultado["barra"], barra)
+                self.assertEqual(resultado["restante"], barra)
                 self.assertEqual(resultado["saida_prevista"], saida)
         sem_periodos = pontomais.calcular([pontomais.parse_horario("08:00", self.agora.date())],
                                           pontomais.parse_horario("11:00", self.agora.date()), 480)
         self.assertEqual(sem_periodos["barra"], "5h00")
+        self.assertEqual(sem_periodos["saida_prevista"], "16:00")
+
+    def test_periodos_invalidos_nao_inventam_almoco_e_offline_preserva_semantica(self):
+        inicio = pontomais.parse_horario("08:00", self.agora.date())
+        agora = pontomais.parse_horario("11:00", self.agora.date())
+        for periodos in (None, [], [{"entrada": "08:00", "saida": "12:00"},
+                                   {"entrada": "11:00", "saida": "17:00"}]):
+            with self.subTest(periodos=periodos):
+                resultado = pontomais.calcular([inicio], agora, 480, periodos=periodos, offline=True)
+                self.assertEqual(resultado["barra"], "5h00")
+                self.assertEqual(resultado["saida_prevista"], "16:00")
+        confirmado = self.cache_hoje()["periodos"]
+        resultado = pontomais.calcular([inicio], agora, 480, periodos=confirmado, offline=True)
+        self.assertEqual(resultado["barra"], "5h00")
+        self.assertEqual(resultado["saida_prevista"], "17:00")
 
     def test_tick_local_nao_consulta_rede_e_preserva_offline(self):
         cache = self.cache_hoje()
@@ -147,49 +163,65 @@ class MelhoriasTest(unittest.TestCase):
         self.assertEqual(resultado["barra"], "3h00")
         self.assertTrue(resultado["desatualizado"])
 
-    def test_preferencias_persistem_com_validacao_e_permissoes(self):
-        self.assertEqual(pontomais.carregar_preferencias()["sincronizacao_min"], 5)
-        esperado = {"lembretes": True, "antecedencia": 10, "atraso": 15, "sincronizacao_min": 10}
-        self.assertEqual(pontomais.salvar_preferencias(esperado), esperado)
-        self.assertEqual(pontomais.carregar_preferencias(), esperado)
-        self.assertEqual(stat.S_IMODE(os.stat(pontomais.arquivo_preferencias()).st_mode), 0o600)
-        for invalido in ({**esperado, "sincronizacao_min": 1}, {**esperado, "atraso": 31},
-                         {**esperado, "lembretes": "true"}):
-            with self.assertRaises(pontomais.ErroPontomais):
-                pontomais.salvar_preferencias(invalido)
-        self.assertEqual(pontomais.carregar_preferencias(), esperado)
+    def test_manifesto_declara_preferencias_na_engrenagem(self):
+        import tomllib
+        manifesto = tomllib.loads(Path(__file__).with_name("plugin.toml").read_text())
+        campos = {item["key"]: item for item in manifesto["setting"]}
+        self.assertEqual(set(campos), {"lembretes", "antecedencia", "atraso", "sincronizacao_min", "idioma"})
+        self.assertEqual((campos["lembretes"]["type"], campos["sincronizacao_min"]["min"],
+                          campos["sincronizacao_min"]["max"]), ("bool", 5, 60))
+        self.assertEqual({opcao["value"] for opcao in campos["idioma"]["options"]},
+                         {"system", "pt-BR", "en"})
 
     @unittest.skipUnless(shutil.which("lua"), "Lua não instalado")
-    def test_painel_mostra_e_salva_preferencias_efetivas(self):
+    def test_idioma_forcado_e_sistema(self):
+        caminho = str(Path(__file__).with_name("i18n.luau"))
+        script = r'''
+          local idioma="pt-BR"
+          noctalia={getConfig=function() return idioma end,
+            pluginDir=function() return "." end,
+            readFile=function(path) return path:match("pt%-BR") and "pt" or "en" end,
+            json={decode=function(raw)
+              return raw=="pt" and {painel={titulo="Ponto", login_ok={one="{count} batida"}}}
+                or {painel={titulo="Punch", login_ok={one="{count} punch"}}}
+            end},
+            tr=function() return "system" end, trp=function() return "system plural" end}
+          assert(dofile(PATH).tr("painel.titulo")=="Ponto")
+          assert(dofile(PATH).trp("painel.login_ok",1)=="1 batida")
+          idioma="en"
+          assert(dofile(PATH).tr("painel.titulo")=="Punch")
+          idioma="system"
+          assert(dofile(PATH).tr("painel.titulo")=="system")
+        '''.replace("PATH", '"' + caminho + '"')
+        resultado = subprocess.run(["lua", "-"], input=script, text=True, capture_output=True)
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+
+    @unittest.skipUnless(shutil.which("lua"), "Lua não instalado")
+    def test_painel_direito_apenas_credenciais(self):
         caminho = str(Path(__file__).with_name("panel.luau"))
         script = r'''
-          local tree, saved, changed
-          local prefs={lembretes=true, antecedencia=8, atraso=12, sincronizacao_min=20}
+          local tree
           ui=setmetatable({}, {__index=function(_,kind)
             return function(props,children) return {kind=kind,props=props,children=children or {}} end
           end})
           noctalia={pluginDir=function() return "." end, tr=function(k) return k end,
             trp=function(k) return k end, nowMs=function() return 1 end,
-            state={set=function(k,v) if k=="preferencias" then changed=v end end},
+            state={set=function() end},
             json={decode=function(s) return s=="ok" and {credenciais={cpf=false,senha=false},
-              preferencias=prefs} or nil end},
-            runAsync=function(argv,cb) if argv[3]=="configurar" then saved=argv end;
-              cb({stdout="ok"}); return true end}
+              } or nil end},
+            runAsync=function(argv,cb) cb({stdout="ok"}); return true end}
           panel={render=function(node) tree=node end,close=function() end}
+          package.preload["./i18n.luau"]=function() return {tr=noctalia.tr, trp=noctalia.trp} end
           dofile(PATH); onOpen()
           local found={}
           local function visit(node)
-            if node.kind=="toggle" then found.toggle=node.props.checked end
-            if node.kind=="slider" then found[node.props.max]=node.props.value end
+            if node.kind=="toggle" or node.kind=="slider" then found.preference=true end
+            if node.kind=="input" then found.inputs=(found.inputs or 0)+1 end
             if node.kind=="scroll" then found.scroll=true end
             for _,child in ipairs(node.children) do visit(child) end
           end
           visit(tree)
-          assert(found.toggle and found[15]==8 and found[30]==12 and found[60]==20 and found.scroll)
-          onLembretes("false"); onsincronizacao_min("10"); onSalvarPreferencias()
-          assert(saved and changed and changed.sincronizacao_min==10)
-          local args=table.concat(saved," ")
-          assert(args:find("%-%-lembretes=false") and args:find("%-%-sincronizacao%-min=10"))
+          assert(found.inputs==2 and found.scroll and not found.preference)
         '''.replace("PATH", '"' + caminho + '"')
         resultado = subprocess.run(["lua", "-"], input=script, text=True, capture_output=True)
         self.assertEqual(resultado.returncode, 0, resultado.stderr)
@@ -202,18 +234,19 @@ class MelhoriasTest(unittest.TestCase):
           local chamadas = {local_tick=0, rede=0}
           local watchers = {}
           local textos = {}
-          local prefs = {lembretes=false, antecedencia=5, atraso=10, sincronizacao_min=5}
+          local prefs = {lembretes=true, antecedencia=10, atraso=10, sincronizacao_min=9}
           noctalia = {
-            pluginDir=function() return "." end, getConfig=function() return "8:48" end,
+            pluginDir=function() return "." end, getConfig=function(k) return prefs[k] or "8:48" end,
             nowMs=function() return now end, tr=function(k) return k end,
             state={get=function() return nil end, watch=function(k,fn) watchers[k]=fn end, set=function() end},
             json={decode=function(s)
-              if s=="prefs" then return {preferencias=prefs} end
               return {estado="trabalhando", barra="3h00", restante_min=180,
                 buscado_em=600, batidas={}, alertas={}}
             end},
             runAsync=function(argv, callback)
-              if argv[3]=="preferencias" then callback({stdout="prefs"}); return true end
+              local args=table.concat(argv," ")
+              assert(args:find("%-%-lembretes=true") and args:find("%-%-antecedencia=10")
+                and args:find("%-%-atraso=10") and args:find("%-%-ttl=540"))
               local localOnly=false
               for _,arg in ipairs(argv) do if arg=="--somente-cache" then localOnly=true end end
               if localOnly then chamadas.local_tick=chamadas.local_tick+1 else chamadas.rede=chamadas.rede+1 end
@@ -223,17 +256,15 @@ class MelhoriasTest(unittest.TestCase):
           }
           barWidget={setText=function(s) textos[#textos+1]=s end,
             setColor=function() end, setTooltip=function() end}
+          package.preload["./i18n.luau"]=function() return {tr=noctalia.tr, trp=noctalia.trp} end
           dofile(PATH)
           update()
           assert(chamadas.local_tick==1 and chamadas.rede==0)
           now=660000; update()
           assert(chamadas.local_tick==2 and chamadas.rede==0)
-          now=900000; update()
+          now=1140000; update()
           assert(chamadas.rede==1)
-          now=960000; update()
-          assert(chamadas.rede==1)
-          prefs.sincronizacao_min=10
-          watchers.preferencias(prefs)
+          now=1200000; update()
           assert(chamadas.rede==1)
         '''.replace("PATH", '"' + caminho + '"')
         resultado = subprocess.run(["lua", "-"], input=script, text=True, capture_output=True)

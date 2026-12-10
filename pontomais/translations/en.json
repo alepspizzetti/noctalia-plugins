@@ -3,6 +3,8 @@
     "lembretes": {"label": "Punch reminders", "description": "Noctalia notifications only with confirmed periods for today."},
     "antecedencia": {"label": "Entry advance (min)", "description": "From 0 to 15 minutes before the planned entry."},
     "atraso": {"label": "Exit delay (min)", "description": "From 0 to 30 minutes after the planned exit if the punch is still missing."},
+    "sincronizacao_min": {"label": "API sync interval (min)", "description": "From 5 to 60 minutes between Pontomais requests; the local counter keeps updating every minute."},
+    "idioma": {"label": "Plugin language", "description": "Language for the widget and panels. System follows Noctalia.", "system": "System", "pt-BR": "Portuguese", "en": "English"},
     "intervalo": {
       "description": "How often the bar refreshes, in seconds. The Pontomais API is queried every 5 minutes or with the Refresh button in the panel.",
       "label": "Refresh interval (seconds)"

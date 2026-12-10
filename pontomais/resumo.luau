@@ -1,4 +1,5 @@
 --!nonstrict
+local i18n = require("./i18n.luau")
 local SCRIPT = noctalia.pluginDir() .. "/pontomais.py"
 local resultado = nil
 local ocupado = false
@@ -7,11 +8,11 @@ local inicioDigitado = ""
 local fimDigitado = ""
 
 local function tr(chave)
-  return noctalia.tr("resumo." .. chave)
+  return i18n.tr("resumo." .. chave)
 end
 
 local function texto(valor)
-  return valor or noctalia.tr("tooltip.indisponivel")
+  return valor or i18n.tr("tooltip.indisponivel")
 end
 
 local function rotulo(chave, valor)
@@ -40,7 +41,7 @@ local function horarios(result)
       table.insert(linhas, rotulo("realizado", tostring((i + 1) / 2) .. ". " .. result.batidas[i] .. "–" .. (result.batidas[i + 1] or tr("em_andamento"))))
     end
   else
-    table.insert(linhas, rotulo("realizado", noctalia.tr("tooltip.nenhuma")))
+    table.insert(linhas, rotulo("realizado", i18n.tr("tooltip.nenhuma")))
   end
   return linhas
 end
@@ -53,7 +54,7 @@ local function totais(result)
       table.insert(linhas, rotulo(chave, dados[chave]))
     end
   else
-    table.insert(linhas, rotulo("estado_totais", noctalia.tr("tooltip." .. (dados.estado == "processando" and "processando" or "indisponivel"))))
+    table.insert(linhas, rotulo("estado_totais", i18n.tr("tooltip." .. (dados.estado == "processando" and "processando" or "indisponivel"))))
   end
   return linhas
 end
@@ -115,7 +116,7 @@ local function historico(result)
   local linhas = { titulo("grafico"), ui.label({ text = tr("legenda"), color = "on_surface_variant" }) }
   local dias = result.historico
   if type(dias) ~= "table" then
-    table.insert(linhas, ui.label({ text = noctalia.tr("tooltip.indisponivel") }))
+    table.insert(linhas, ui.label({ text = i18n.tr("tooltip.indisponivel") }))
     return linhas
   end
   local maximo = 60
@@ -130,8 +131,8 @@ local function historico(result)
     local conteudo = {
       ui.label({ text = dataCurta(dia.data) .. (dia.dia_semana == 5 and " · " .. tr("sabado") or dia.dia_semana == 6 and " · " .. tr("domingo") or ""), fontWeight = "medium" }),
       ui.column({ gap = 3 }, barras(dia, escala)),
-      ui.label({ text = tr("batidas") .. ": " .. (#(dia.batidas or {}) > 0 and table.concat(dia.batidas, " · ") or noctalia.tr("tooltip.nenhuma")), color = "on_surface_variant" }),
-      ui.label({ text = tr("estado_totais") .. ": " .. noctalia.tr("tooltip." .. (status == "oficial" and "disponiveis" or status == "processando" and "processando" or "indisponivel")), color = "on_surface_variant" }),
+      ui.label({ text = tr("batidas") .. ": " .. (#(dia.batidas or {}) > 0 and table.concat(dia.batidas, " · ") or i18n.tr("tooltip.nenhuma")), color = "on_surface_variant" }),
+      ui.label({ text = tr("estado_totais") .. ": " .. i18n.tr("tooltip." .. (status == "oficial" and "disponiveis" or status == "processando" and "processando" or "indisponivel")), color = "on_surface_variant" }),
     }
     if status == "oficial" then
       for _, chave in ipairs({ "regular", "extra", "faltante", "banco_dia" }) do
@@ -168,7 +169,7 @@ local function render()
   if not resultado then
     table.insert(linhas, ui.label({ text = tr("carregando") }))
   elseif resultado.estado == "erro" or resultado.estado == "sem_credenciais" then
-    table.insert(linhas, ui.label({ text = resultado.erro or noctalia.tr("estado." .. resultado.estado), color = "error" }))
+    table.insert(linhas, ui.label({ text = resultado.erro or i18n.tr("estado." .. resultado.estado), color = "error" }))
   else
     table.insert(linhas, titulo("hoje"))
     if resultado.desatualizado then
@@ -176,13 +177,13 @@ local function render()
     else
       table.insert(linhas, rotulo("sincronizacao", resultado.ultima_sincronizacao))
     end
-    table.insert(linhas, rotulo("situacao", noctalia.tr("estado." .. resultado.estado)))
+    table.insert(linhas, rotulo("situacao", i18n.tr("estado." .. resultado.estado)))
     table.insert(linhas, rotulo("trabalhado_local", resultado.trabalhado))
     if resultado.restante then table.insert(linhas, rotulo("restante", resultado.restante)) end
     if resultado.excedente then table.insert(linhas, rotulo("excedente", resultado.excedente)) end
     if resultado.saida_prevista then table.insert(linhas, rotulo("saida", resultado.saida_prevista)) end
     table.insert(linhas, rotulo("jornada", resultado.jornada))
-    table.insert(linhas, rotulo("origem", noctalia.tr("jornada_origem." .. resultado.jornada_origem)))
+    table.insert(linhas, rotulo("origem", i18n.tr("jornada_origem." .. resultado.jornada_origem)))
     table.insert(linhas, rotulo("banco", resultado.banco_horas))
     for _, item in ipairs(horarios(resultado)) do table.insert(linhas, item) end
     for _, item in ipairs(totais(resultado)) do table.insert(linhas, item) end
@@ -190,7 +191,7 @@ local function render()
     for _, item in ipairs(evolucaoBanco(resultado)) do table.insert(linhas, item) end
     table.insert(linhas, titulo("alertas"))
     if #(resultado.alertas or {}) == 0 then table.insert(linhas, ui.label({ text = tr("sem_alertas") })) end
-    for _, alerta in ipairs(resultado.alertas or {}) do table.insert(linhas, ui.label({ text = noctalia.tr("alerta." .. alerta) })) end
+    for _, alerta in ipairs(resultado.alertas or {}) do table.insert(linhas, ui.label({ text = i18n.tr("alerta." .. alerta) })) end
     if resultado.historico_desatualizado then
       table.insert(linhas, ui.label({ text = tr("historico_desatualizado"), color = "on_surface_variant" }))
     end
@@ -217,13 +218,13 @@ local function executar(forcar)
   local aceito = noctalia.runAsync(argv, function(resposta)
     ocupado = false
     local recebido = noctalia.json.decode(resposta.stdout or "")
-    resultado = type(recebido) == "table" and recebido.estado and recebido or { estado = "erro", erro = noctalia.tr("erro.execucao") }
+    resultado = type(recebido) == "table" and recebido.estado and recebido or { estado = "erro", erro = i18n.tr("erro.execucao") }
     if resultado.estado ~= "erro" then noctalia.state.set("resultado_painel", resultado) end
     render()
   end, 60000)
   if not aceito then
     ocupado = false
-    resultado = { estado = "erro", erro = noctalia.tr("erro.python") }
+    resultado = { estado = "erro", erro = i18n.tr("erro.python") }
     render()
   end
 end

@@ -9,6 +9,48 @@ description = "Mostra na barra o tempo que falta para fechar a jornada de hoje n
 tags = ["pontomais", "ponto", "jornada", "work"]
 dependencies = ["python3", "libsecret"]
 
+[[setting]]
+key = "lembretes"
+type = "bool"
+label_key = "settings.lembretes.label"
+description_key = "settings.lembretes.description"
+default = false
+
+[[setting]]
+key = "antecedencia"
+type = "int"
+label_key = "settings.antecedencia.label"
+description_key = "settings.antecedencia.description"
+default = 5
+min = 0
+max = 15
+
+[[setting]]
+key = "atraso"
+type = "int"
+label_key = "settings.atraso.label"
+description_key = "settings.atraso.description"
+default = 10
+min = 0
+max = 30
+
+[[setting]]
+key = "sincronizacao_min"
+type = "int"
+label_key = "settings.sincronizacao_min.label"
+description_key = "settings.sincronizacao_min.description"
+default = 5
+min = 5
+max = 60
+
+[[setting]]
+key = "idioma"
+type = "select"
+label_key = "settings.idioma.label"
+description_key = "settings.idioma.description"
+default = "system"
+options = [{ value = "system", label_key = "settings.idioma.system" }, { value = "pt-BR", label_key = "settings.idioma.pt-BR" }, { value = "en", label_key = "settings.idioma.en" }]
+
 [[widget]]
 id = "pontomais"
 entry = "widget.luau"
