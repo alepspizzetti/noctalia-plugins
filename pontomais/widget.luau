@@ -42,19 +42,17 @@ local function linhasDoDia(resultado)
   end
   local batidas = resultado.batidas or {}
   if #batidas > 0 then
-    local exibidas = {}
-    for indice = 1, math.min(#batidas, 4) do table.insert(exibidas, batidas[indice]) end
-    local sufixo = #batidas > 4 and (" · +" .. tostring(#batidas - 4) .. " " .. i18n.tr("tooltip.mais_batidas")) or ""
-    table.insert(linhas, linha("batidas_hoje", table.concat(exibidas, " · ") .. sufixo))
+    for indice = 1, #batidas, 2 do
+      local par = { batidas[indice] }
+      if batidas[indice + 1] then table.insert(par, batidas[indice + 1]) end
+      table.insert(linhas, { indice == 1 and i18n.tr("tooltip.batidas_hoje") or "", table.concat(par, " · ") })
+    end
   else
     table.insert(linhas, linha("batidas_hoje", i18n.tr("tooltip.nenhuma")))
   end
   local tempo = resultado.excedente or resultado.restante
-  if tempo then
-    table.insert(linhas, linha(resultado.excedente and "excedente" or "restante", tempo .. (resultado.saida_prevista and (" · " .. i18n.tr("tooltip.saida") .. " " .. resultado.saida_prevista) or "")))
-  elseif resultado.saida_prevista then
-    table.insert(linhas, linha("saida", resultado.saida_prevista))
-  end
+  if tempo then table.insert(linhas, linha(resultado.excedente and "excedente" or "restante", tempo)) end
+  if resultado.saida_prevista then table.insert(linhas, linha("saida", resultado.saida_prevista)) end
   table.insert(linhas, linha("banco_horas", resultado.banco_horas or i18n.tr("tooltip.indisponivel")))
   local quantidade = #(resultado.alertas or {}) + #(resultado.avisos_painel or {})
   table.insert(linhas, linha("notificacoes", quantidade > 0 and tostring(quantidade) or i18n.tr("tooltip.nenhuma")))

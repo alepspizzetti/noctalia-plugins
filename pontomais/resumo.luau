@@ -246,11 +246,10 @@ render = function()
     end
     if resultado.historico_desatualizado then table.insert(grafico, ui.label({ text = tr("historico_desatualizado"), color = "primary" })) end
     for _, item in ipairs(historico(resultado)) do table.insert(grafico, item) end
-    table.insert(conteudo, card(grafico))
-    table.insert(conteudo, insights(resultado, compacto))
     local batidas = { titulo("batidas_hoje") }
     for _, item in ipairs(horarios(resultado)) do table.insert(batidas, item) end
     table.insert(conteudo, card(batidas))
+    table.insert(conteudo, insights(resultado, compacto))
     table.insert(conteudo, alertas(resultado))
     table.insert(conteudo, ui.button({ text = detalhesAbertos and tr("ocultar_detalhes") or tr("mostrar_detalhes"), variant = "ghost", onClick = "onDetalhes" }))
     if detalhesAbertos then
@@ -260,6 +259,7 @@ render = function()
       end
       table.insert(conteudo, card(detalhes))
     end
+    table.insert(conteudo, card(grafico))
   end
   panel.render(ui.column({ gap = 12, padding = 16, flexGrow = 1 }, {
     cabecalho,

@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import stat
@@ -268,6 +269,59 @@ class ExtracaoTest(unittest.TestCase):
 
 
 class WidgetTest(unittest.TestCase):
+    def test_hover_e_grafico_tem_traducao_pt_e_en(self):
+        pasta = Path(__file__).with_name("translations")
+        for idioma, grafico, batidas, saida in (
+            ("pt-BR", "Trabalhado", "Batidas de hoje", "Saída prevista"),
+            ("en", "Worked", "Today's punches", "Expected exit"),
+        ):
+            with self.subTest(idioma=idioma):
+                dados = json.loads((pasta / f"{idioma}.json").read_text())
+                self.assertEqual(dados["resumo"]["trabalhado"], grafico)
+                self.assertEqual(dados["tooltip"]["batidas_hoje"], batidas)
+                self.assertEqual(dados["tooltip"]["saida"], saida)
+                self.assertTrue(dados["tooltip"]["notificacoes"])
+
+    @unittest.skipUnless(shutil.which("lua"), "Lua não instalado")
+    def test_hover_divide_batidas_e_saida_para_caber_no_tooltip_nativo(self):
+        caminho = str(Path(__file__).with_name("widget.luau"))
+        script = r'''
+          local dados, linhas
+          ui={}
+          noctalia={pluginDir=function() return "." end, getConfig=function(k) return k=="sincronizacao_min" and 5 or "8:48" end,
+            nowMs=function() return 0 end, tr=function(k) return k end,
+            state={get=function() return nil end, watch=function() end, set=function() end},
+            json={decode=function() return dados end},
+            runAsync=function(_,callback) callback({stdout="ok"}); return true end,
+            setUpdateInterval=function() end}
+          barWidget={setText=function() end,setColor=function() end,setTooltip=function(rows) linhas=rows end}
+          package.preload["./i18n.luau"]=function() return {tr=noctalia.tr, backendIdioma="pt-BR"} end
+          dofile(PATH)
+          local function testar(batidas)
+            dados={estado="trabalhando",barra="0h30",batidas=batidas,restante="0h30",
+              saida_prevista="18:30",banco_horas="+1h00",alertas={}}
+            update()
+            local vistas={}
+            local saida
+            for _,row in ipairs(linhas) do
+              if row[1]=="tooltip.batidas_hoje" or row[1]=="" then
+                for horario in row[2]:gmatch("%d%d:%d%d") do table.insert(vistas,horario) end
+                assert(#row[2] <= 17, "valor ainda ultrapassa a coluna estreita")
+              end
+              if row[1]=="tooltip.saida" then saida=row[2] end
+            end
+            assert(#vistas==#batidas, "batidas omitidas")
+            for i,h in ipairs(batidas) do assert(vistas[i]==h, "ordem das batidas") end
+            assert(saida=="18:30", "saida prevista cortada")
+          end
+          testar({"08:00","12:00","13:00","17:00"})
+          testar({"08:00","12:00","13:00","15:00","15:15"})
+          testar({"08:00","10:00","10:15","12:00","13:00","15:00","15:15","18:00"})
+          testar({})
+        '''.replace("PATH", '"' + caminho + '"')
+        processo = subprocess.run(["lua", "-"], input=script, text=True, capture_output=True)
+        self.assertEqual(processo.returncode, 0, processo.stderr)
+
     @unittest.skipUnless(shutil.which("lua"), "Lua não instalado")
     def test_barra_mostra_horario_quando_historico_frio_excede_timeout_padrao(self):
         caminho = str(Path(__file__).with_name("widget.luau"))
@@ -384,6 +438,11 @@ class WidgetTest(unittest.TestCase):
           assert(arvore.children[2].kind=="scroll" and arvore.children[2].props.flexGrow==1,
             "o conteudo deve receber apenas o espaco restante")
           assert(counts.progress==3)
+          local cards=arvore.children[2].children
+          assert(cards[1].children[1].props.text=="resumo.hoje")
+          assert(cards[2].children[1].props.text=="resumo.batidas_hoje")
+          assert(cards[3].children[1].props.text=="resumo.insights")
+          assert(cards[#cards].children[1].props.text=="resumo.grafico")
           assert(texts["06/12 · resumo.domingo"] and texts["05/12 · resumo.sabado"])
           assert(texts["08:00–12:00"] == nil)
           for _, batida in ipairs({"1. resumo.entrada · 08:00", "2. resumo.saida_batida · 12:00",
@@ -480,8 +539,9 @@ class WidgetTest(unittest.TestCase):
           result.restante = "0h30"
           result.saida_prevista = "18:30"
           update()
-          assert(value("tooltip.batidas_hoje") == "08:00 · 12:00 · 13:00 · 15:00 · +2 tooltip.mais_batidas")
-          assert(value("tooltip.restante") == "0h30 · tooltip.saida 18:30")
+          assert(value("tooltip.batidas_hoje") == "08:00 · 12:00")
+          assert(value("tooltip.restante") == "0h30")
+          assert(value("tooltip.saida") == "18:30")
           result.periodos_previstos = {{entrada = "08:00", saida = "12:00"}}
           result.totais_oficiais = {estado = "oficial", regular = "8h00", extra = "0h00", faltante = "0h00", banco_dia = "+0h00"}
           result.historico = {{data = "2026-12-09", batidas = {"08:00", "12:00"}, totais = result.totais_oficiais}}
@@ -490,11 +550,11 @@ class WidgetTest(unittest.TestCase):
           assert(value("tooltip.realizado") == nil)
           assert(value("tooltip.regular") == nil)
           assert(value("09/12") == nil)
-          assert(#tooltip <= 6)
+          assert(#tooltip <= 8)
           result.alertas = {"batida_possivel", "ocorrencias"}
           update()
           assert(value("tooltip.notificacoes") == "2")
-          assert(#tooltip <= 6)
+          assert(#tooltip <= 8)
           local antes = publicacoes
           watches.resultado_painel(result)
           assert(publicacoes == antes)
