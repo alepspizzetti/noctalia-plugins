@@ -8,6 +8,7 @@ local preferencias = {
   lembretes = noctalia.getConfig("lembretes"),
   antecedencia = noctalia.getConfig("antecedencia"),
   atraso = noctalia.getConfig("atraso"),
+  alertas = noctalia.getConfig("alertas"),
   sincronizacao_min = noctalia.getConfig("sincronizacao_min"),
 }
 
@@ -24,6 +25,16 @@ local function comando(forcar, somenteCache)
   table.insert(argv, "--lembretes=" .. tostring(preferencias.lembretes))
   table.insert(argv, "--antecedencia=" .. tostring(preferencias.antecedencia))
   table.insert(argv, "--atraso=" .. tostring(preferencias.atraso))
+  local alertas = preferencias.alertas
+  local valorAlertas = "[]"
+  if type(alertas) == "table" and #alertas > 0 then
+    local valido = #alertas <= 12
+    for _, regra in ipairs(alertas) do
+      if type(regra) ~= "string" or #regra > 64 then valido = false end
+    end
+    valorAlertas = valido and noctalia.json.encode(alertas) or '"invalid"'
+  end
+  table.insert(argv, "--alertas=" .. valorAlertas)
   if somenteCache then table.insert(argv, "--somente-cache") end
   if forcar then
     table.insert(argv, "--atualizar")
@@ -46,6 +57,8 @@ local function linhasDoDia(resultado)
   table.insert(linhas, linha("banco_horas", resultado.banco_horas or i18n.tr("tooltip.indisponivel")))
   local alerta = (resultado.alertas or {})[1]
   if alerta then table.insert(linhas, linha("alerta", i18n.tr("alerta." .. alerta))) end
+  local erroAlerta = (resultado.erros_alertas or {})[1]
+  if erroAlerta then table.insert(linhas, linha("alerta", erroAlerta)) end
   return linhas
 end
 

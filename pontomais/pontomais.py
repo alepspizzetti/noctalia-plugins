@@ -42,6 +42,9 @@ MENSAGENS = {
         "historico_indisponivel": "Histórico indisponível no Pontomais.",
         "notificacao_entrada": "Confira sua batida de entrada.",
         "notificacao_saida": "Confira sua batida de saída.",
+        "alerta_banco": "O saldo oficial do banco atingiu o limite configurado.",
+        "alerta_invalido": "Alerta {numero} inválido. Use banco <= -02:00, banco >= +03:00, entrada +5m ou saida +10m.",
+        "alertas_limite": "Use no máximo 12 alertas, com até 64 caracteres cada.",
         "datas_obrigatorias": "Informe início e fim no formato AAAA-MM-DD.",
         "datas_invalidas": "Datas inválidas: use AAAA-MM-DD.",
         "dias_invalidos": "Escolha 7 ou 30 dias.",
@@ -68,6 +71,9 @@ MENSAGENS = {
         "historico_indisponivel": "Pontomais history is unavailable.",
         "notificacao_entrada": "Check your clock-in punch.",
         "notificacao_saida": "Check your clock-out punch.",
+        "alerta_banco": "The official time bank balance reached the configured threshold.",
+        "alerta_invalido": "Invalid alert {numero}. Use banco <= -02:00, banco >= +03:00, entrada +5m, or saida +10m.",
+        "alertas_limite": "Use at most 12 alerts, up to 64 characters each.",
         "datas_obrigatorias": "Enter start and end dates in YYYY-MM-DD format.",
         "datas_invalidas": "Invalid dates: use YYYY-MM-DD.",
         "dias_invalidos": "Choose 7 or 30 days.",
@@ -646,6 +652,105 @@ def resumir_periodo(dias):
     return resumo
 
 
+def validar_alertas(textos):
+    if not isinstance(textos, list) or len(textos) > 12 or any(not isinstance(t, str) or len(t) > 64 for t in textos):
+        return [], [mensagem("alertas_limite")]
+    regras, erros, vistas = [], [], set()
+    for numero, texto in enumerate(textos, 1):
+        banco = re.fullmatch(r"\s*banco\s*(<=|>=)\s*([+-])(\d{1,3}):(\d{2})\s*", texto)
+        batida = re.fullmatch(r"\s*(entrada|saida)\s*\+(\d{1,2})m\s*", texto)
+        regra = None
+        if banco:
+            operador, sinal, horas, minutos = banco.groups()
+            valor = int(horas) * 60 + int(minutos)
+            if valor > 0 and int(minutos) < 60 and ((operador == "<=" and sinal == "-") or (operador == ">=" and sinal == "+")):
+                regra = ("banco", operador, -valor if sinal == "-" else valor)
+        elif batida:
+            tipo, minutos = batida.groups()
+            if int(minutos) <= 60:
+                regra = (tipo, "+", int(minutos))
+        if regra is None:
+            erros.append(mensagem("alerta_invalido", numero=numero))
+        elif regra not in vistas:
+            regras.append(regra)
+            vistas.add(regra)
+    return regras, erros
+
+
+def condicao_banco(regra, saldo):
+    return saldo <= regra[2] if regra[1] == "<=" else saldo >= regra[2]
+
+
+def enviar_notificacao(marcador, texto):
+    if marcador:
+        try:
+            pasta = pasta_cache()
+            pasta.mkdir(mode=0o700, parents=True, exist_ok=True)
+            os.chmod(pasta, 0o700)
+            if marcador.startswith("aviso-"):
+                limite = (date.today() - timedelta(days=2)).isoformat()
+                for antigo in pasta.glob("aviso-*"):
+                    if antigo.name[6:16] < limite:
+                        antigo.unlink(missing_ok=True)
+            descritor = os.open(pasta / marcador, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            os.close(descritor)
+        except (FileExistsError, OSError):
+            return False
+    try:
+        resposta = subprocess.run(["noctalia", "msg", "notification-show", "Pontomais", texto],
+                                  capture_output=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        if marcador:
+            (pasta / marcador).unlink(missing_ok=True)
+        return False
+    if resposta.returncode != 0:
+        if marcador:
+            (pasta / marcador).unlink(missing_ok=True)
+        return False
+    return True
+
+
+def notificar_banco(cache, regras, saldo, fresco):
+    if not fresco or isinstance(saldo, bool) or not isinstance(saldo, int):
+        return
+    travas = cache.get("alertas_banco")
+    if not isinstance(travas, dict):
+        travas = {}
+    mudou = False
+    for regra in regras:
+        if regra[0] != "banco":
+            continue
+        chave = f"{regra[1]}:{regra[2]}"
+        atingiu = condicao_banco(regra, saldo)
+        if not atingiu and travas.pop(chave, None) is not None:
+            mudou = True
+        elif atingiu and not travas.get(chave) and enviar_notificacao(None, mensagem("alerta_banco")):
+            travas[chave] = True
+            mudou = True
+    if mudou:
+        cache["alertas_banco"] = travas
+        salvar_cache(cache)
+
+
+def notificar_alertas_batida(cache, agora, regras, offline):
+    if offline or cache.get("dia") != agora.date().isoformat():
+        return
+    periodos, batidas = cache.get("periodos"), cache.get("batidas")
+    if not isinstance(periodos, list) or not periodos or not all(isinstance(p, dict) for p in periodos) or minutos_dos_periodos([
+        {"enter_time": p.get("entrada"), "leave_time": p.get("saida")} for p in periodos if isinstance(p, dict)
+    ]) is None or not isinstance(batidas, list) or not all(horario_valido(h) for h in batidas):
+        return
+    indice = len(batidas) // 2
+    if indice >= len(periodos):
+        return
+    tipo = "saida" if len(batidas) % 2 else "entrada"
+    alvo = parse_horario(periodos[indice][tipo], agora.date())
+    for regra in regras:
+        if regra[0] == tipo and agora >= alvo + timedelta(minutes=regra[2]):
+            enviar_notificacao(f"aviso-{agora.date().isoformat()}-{indice}-{tipo}", mensagem("notificacao_" + tipo))
+            return
+
+
 def notificar_batida(cache, agora, habilitado, antecedencia, atraso, offline=False):
     if not habilitado or offline or cache.get("dia") != agora.date().isoformat():
         return
@@ -666,28 +771,7 @@ def notificar_batida(cache, agora, habilitado, antecedencia, atraso, offline=Fal
     fim = alvo + timedelta(minutes=60 if tipo == "saida" else 20)
     if not inicio <= agora <= fim:
         return
-    try:
-        pasta = pasta_cache()
-        pasta.mkdir(mode=0o700, parents=True, exist_ok=True)
-        os.chmod(pasta, 0o700)
-        for antigo in pasta.glob("aviso-*"):
-            if antigo.name[6:16] < (agora.date() - timedelta(days=2)).isoformat():
-                antigo.unlink(missing_ok=True)
-        marcador = pasta / f"aviso-{agora.date().isoformat()}-{indice}-{tipo}"
-        descritor = os.open(marcador, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        os.close(descritor)
-    except FileExistsError:
-        return
-    except OSError:
-        return
-    try:
-        resposta = subprocess.run(["noctalia", "msg", "notification-show", "Pontomais",
-                                   mensagem("notificacao_" + tipo)], capture_output=True, timeout=5)
-    except (OSError, subprocess.TimeoutExpired):
-        marcador.unlink(missing_ok=True)
-        return
-    if resposta.returncode != 0:
-        marcador.unlink(missing_ok=True)
+    enviar_notificacao(f"aviso-{agora.date().isoformat()}-{indice}-{tipo}", mensagem("notificacao_" + tipo))
 
 
 def falha_recente(cache, agora, ttl):
@@ -724,25 +808,26 @@ def atualizar_cache(cache, dia, agora, forcar=False):
     registrar_saldo(cache, agora, banco_min)
     cache.update({"dia": dia.isoformat(), "batidas": batidas, "jornada_api_min": jornada_api_min, "banco_min": banco_min, "periodos": periodos, "totais": totais, "status": status, "buscado_em": agora.timestamp()})
     salvar_cache(cache)
+    return banco_min is not None
 
 
 def garantir_batidas(cache, dia, agora, ttl, forcar):
     if not forcar and cache_vale(cache, dia, agora, ttl):
-        return bool(cache.get("sincronizacao_offline"))
+        return bool(cache.get("sincronizacao_offline")), False
     if not forcar and falha_recente(cache, agora, ttl):
         codigo = cache["falha_login"].get("codigo")
         raise erro_login(codigo if codigo in ("nao_autorizado", "login_recusado") else "login_recusado")
     try:
-        atualizar_cache(cache, dia, agora, forcar)
+        banco_fresco = atualizar_cache(cache, dia, agora, forcar)
     except ErroRede:
         if not snapshot_de_hoje(cache, dia):
             raise
         cache["sincronizacao_offline"] = True
         salvar_cache(cache)
-        return True
+        return True, False
     cache["sincronizacao_offline"] = False
     salvar_cache(cache)
-    return False
+    return False, banco_fresco
 
 
 def periodo_historico(hoje, inicio=None, fim=None, quantidade=7):
@@ -797,18 +882,20 @@ def historico_desatualizado(cache, inicio, fim, agora):
 
 
 def executar(jornada, ttl, forcar, agora=None, inicio=None, fim=None, dias=7,
-             lembretes=False, antecedencia=5, atraso=10, somente_cache=False):
+             lembretes=False, antecedencia=5, atraso=10, somente_cache=False, alertas=None):
     agora = agora or datetime.now()
     dia = agora.date()
     inicio_historico, fim_historico, quantidade = periodo_historico(dia, inicio, fim, dias)
     jornada_configurada_min = parse_duracao(jornada)
+    regras, erros_alertas = validar_alertas(alertas if alertas is not None else [])
     cache = carregar_cache()
     if somente_cache:
         if not snapshot_de_hoje(cache, dia):
             raise ErroPontomais(mensagem("cache_ausente"))
         offline = bool(cache.get("sincronizacao_offline"))
+        banco_fresco = False
     else:
-        offline = garantir_batidas(cache, dia, agora, ttl, forcar)
+        offline, banco_fresco = garantir_batidas(cache, dia, agora, ttl, forcar)
     batidas = [parse_horario(horario, dia) for horario in cache["batidas"]]
     jornada_api_min = cache.get("jornada_api_min")
     jornada_min = jornada_api_min if jornada_api_min is not None else jornada_configurada_min
@@ -837,7 +924,10 @@ def executar(jornada, ttl, forcar, agora=None, inicio=None, fim=None, dias=7,
     resultado["resumo_periodo"] = resumir_periodo(resultado["historico"])
     resultado["historico_desatualizado"] = bool(offline or historico_desatualizado(cache, inicio_historico, fim_historico, agora))
     resultado["evolucao_banco"] = exibir_evolucao(cache)
+    resultado["erros_alertas"] = erros_alertas
     notificar_batida(cache, agora, lembretes, antecedencia, atraso, offline)
+    notificar_alertas_batida(cache, agora, regras, offline)
+    notificar_banco(cache, regras, cache.get("banco_min"), banco_fresco and not offline)
     return resultado
 
 
@@ -861,11 +951,11 @@ def alertas_do_dia(batidas, agora, periodos, status):
 
 
 def executar_seguro(jornada, ttl, forcar, inicio=None, fim=None, dias=7,
-                    lembretes=None, antecedencia=None, atraso=None, somente_cache=False):
+                    lembretes=None, antecedencia=None, atraso=None, somente_cache=False, alertas=None):
     try:
         return executar(jornada, ttl, forcar, inicio=inicio, fim=fim, dias=dias,
                         lembretes=lembretes, antecedencia=antecedencia, atraso=atraso,
-                        somente_cache=somente_cache)
+                        somente_cache=somente_cache, alertas=alertas)
     except ErroSemCredenciais as erro:
         return montar_sem_credenciais(str(erro))
     except ErroPontomais as erro:
@@ -901,10 +991,14 @@ def invalidar_cache():
 
 
 def acao_calcular(argumentos):
+    try:
+        alertas = json.loads(argumentos.alertas)
+    except (TypeError, ValueError):
+        alertas = ""
     return executar_seguro(argumentos.jornada, argumentos.ttl, argumentos.atualizar, argumentos.inicio, argumentos.fim, argumentos.dias,
                            lembretes=argumentos.lembretes == "true", antecedencia=argumentos.antecedencia,
                            atraso=argumentos.atraso,
-                           somente_cache=argumentos.somente_cache)
+                           somente_cache=argumentos.somente_cache, alertas=alertas)
 
 
 def acao_status(argumentos):
@@ -943,6 +1037,7 @@ def ler_argumentos(argv):
     analisador.add_argument("--lembretes", choices=("true", "false"), help="configuração dos lembretes")
     analisador.add_argument("--antecedencia", type=int, default=5, help="minutos antes da entrada")
     analisador.add_argument("--atraso", type=int, default=10, help="minutos após a saída")
+    analisador.add_argument("--alertas", default="[]", help="lista JSON de alertas configurados")
     analisador.add_argument("--somente-cache", action="store_true", help="recalcula sem rede")
     analisador.add_argument("--atualizar", action="store_true", help="ignora o cache e consulta a API")
     analisador.add_argument("--dias", type=int, default=7, help="histórico dos últimos 7 ou 30 dias")

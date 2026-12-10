@@ -258,7 +258,7 @@ class WidgetTest(unittest.TestCase):
             getConfig=function(k) return ({jornada="8:48", lembretes=false, antecedencia=5, atraso=10, sincronizacao_min=5, idioma="system"})[k] end,
             tr=function(k) return k end,
             state={get=function() return nil end, watch=function() end, set=function() end},
-            json={decode=function(s) return s == "ok" and resultado or nil end},
+            json={encode=function() return "[]" end, decode=function(s) return s == "ok" and resultado or nil end},
             runAsync=function(_, callback, timeout)
               if (timeout or 5000) < 6000 then
                 callback({exitCode=143, stdout="", stderr="", timedOut=true,
@@ -399,7 +399,7 @@ class WidgetTest(unittest.TestCase):
               watch = function(k,callback) watches[k] = callback end,
               set = function(k) if k == "resultado" then publicacoes = publicacoes + 1 end end},
             tr = function(k) return k end,
-            json = {decode = function() return result end},
+            json = {encode = function() return "[]" end, decode = function() return result end},
             runAsync = function(_, callback) callback({stdout = "ok"}); return true end,
             setUpdateInterval = function() end,
             nowMs = function() return 1000000000000 end,

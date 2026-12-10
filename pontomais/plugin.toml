@@ -35,6 +35,13 @@ min = 0
 max = 30
 
 [[setting]]
+key = "alertas"
+type = "string_list"
+label_key = "settings.alertas.label"
+description_key = "settings.alertas.description"
+default = []
+
+[[setting]]
 key = "sincronizacao_min"
 type = "int"
 label_key = "settings.sincronizacao_min.label"

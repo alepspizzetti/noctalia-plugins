@@ -170,7 +170,8 @@ class MelhoriasTest(unittest.TestCase):
         import tomllib
         manifesto = tomllib.loads(Path(__file__).with_name("plugin.toml").read_text())
         campos = {item["key"]: item for item in manifesto["setting"]}
-        self.assertEqual(set(campos), {"lembretes", "antecedencia", "atraso", "sincronizacao_min", "idioma"})
+        self.assertEqual(set(campos), {"lembretes", "antecedencia", "atraso", "alertas", "sincronizacao_min", "idioma"})
+        self.assertEqual((campos["alertas"]["type"], campos["alertas"]["default"]), ("string_list", []))
         self.assertEqual((campos["lembretes"]["type"], campos["sincronizacao_min"]["min"],
                           campos["sincronizacao_min"]["max"]), ("bool", 5, 60))
         self.assertEqual({opcao["value"] for opcao in campos["idioma"]["options"]},
@@ -291,7 +292,7 @@ class MelhoriasTest(unittest.TestCase):
             pluginDir=function() return "." end, getConfig=function(k) return prefs[k] or "8:48" end,
             nowMs=function() return now end, tr=function(k) return k end,
             state={get=function() return nil end, watch=function(k,fn) watchers[k]=fn end, set=function() end},
-            json={decode=function(s)
+            json={encode=function() return "[]" end, decode=function(s)
               return {estado="trabalhando", barra="3h00", restante_min=180,
                 buscado_em=600, batidas={}, alertas={}}
             end},

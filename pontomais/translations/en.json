@@ -3,6 +3,7 @@
     "lembretes": {"label": "Punch reminders", "description": "Noctalia notifications only with confirmed periods for today."},
     "antecedencia": {"label": "Entry advance (min)", "description": "From 0 to 15 minutes before the planned entry."},
     "atraso": {"label": "Exit delay (min)", "description": "From 0 to 30 minutes after the planned exit if the punch is still missing."},
+    "alertas": {"label": "Custom alerts", "description": "Add one rule per item: banco <= -02:00, banco >= +03:00, entrada +5m, or saida +10m. Up to 12 rules; punches from 0 to 60 min."},
     "sincronizacao_min": {"label": "API sync interval (min)", "description": "From 5 to 60 minutes between Pontomais requests; the local counter keeps updating every minute."},
     "idioma": {"label": "Plugin language", "description": "Language for the widget and panels. System follows Noctalia.", "system": "System", "pt-BR": "Portuguese", "en": "English"},
     "intervalo": {
