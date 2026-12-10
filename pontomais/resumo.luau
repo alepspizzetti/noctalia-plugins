@@ -155,7 +155,7 @@ local function render()
     for _, alerta in ipairs(resultado.alertas or {}) do table.insert(linhas, ui.label({ text = noctalia.tr("alerta." .. alerta) })) end
     for _, item in ipairs(historico(resultado)) do table.insert(linhas, item) end
   end
-  panel.render(ui.column({ gap = 8, padding = 14 }, {
+  panel.render(ui.column({ gap = 8, padding = 14, flexGrow = 1 }, {
     linhas[1],
     ui.column({ gap = 6 }, { linhas[2], periodo == "custom" and linhas[3] or ui.spacer({}), periodo == "custom" and linhas[4] or ui.spacer({}) }),
     ui.scroll({ gap = 8, flexGrow = 1 }, { table.unpack(linhas, periodo == "custom" and 5 or 3) }),

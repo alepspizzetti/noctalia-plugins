@@ -350,6 +350,9 @@ class WidgetTest(unittest.TestCase):
           end
           visit(arvore)
           assert(counts.scroll==1)
+          assert(arvore.props.flexGrow==1, "a coluna raiz deve caber na altura do painel")
+          assert(arvore.children[3].kind=="scroll" and arvore.children[3].props.flexGrow==1,
+            "o historico deve receber apenas o espaco restante")
           assert(counts.progress==3)
           assert(texts["06/12 · resumo.domingo"] and texts["05/12 · resumo.sabado"])
           assert(texts["08:00–12:00"] == nil)
