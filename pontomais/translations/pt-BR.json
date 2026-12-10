@@ -139,6 +139,8 @@
     "periodos": "Períodos de hoje",
     "previsto": "Previsto",
     "realizado": "Batidas reais",
+    "entrada": "Entrada",
+    "saida_batida": "Saída",
     "em_andamento": "em andamento",
     "totais": "Totais oficiais do Pontomais",
     "estado_totais": "Processamento",

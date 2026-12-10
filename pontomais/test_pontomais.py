@@ -54,6 +54,13 @@ class CalculoTest(unittest.TestCase):
         self.assertEqual(r["barra"], "3h02")
         self.assertEqual(r["saida_prevista"], "18:18")
 
+    def test_pausa_extra_a_tarde_preserva_calculo(self):
+        r = resultado(["08:00", "12:00", "13:00", "15:00", "15:15"], "16:00")
+        self.assertEqual(r["batidas"], ["08:00", "12:00", "13:00", "15:00", "15:15"])
+        self.assertEqual(r["trabalhado"], "6h45")
+        self.assertEqual(r["restante"], "2h03")
+        self.assertEqual(r["saida_prevista"], "18:03")
+
     def test_excedente_com_relogio_em_andamento(self):
         r = resultado(["08:00", "12:00", "13:00"], "18:00")
         self.assertEqual(r["estado"], "excedente")
@@ -327,7 +334,7 @@ class WidgetTest(unittest.TestCase):
         caminho = str(Path(__file__).with_name("resumo.luau"))
         script = '''
           local arvore, comando
-          local dados = {estado="trabalhando", batidas={"08:00", "12:00", "13:00"},
+          local dados = {estado="trabalhando", batidas={"08:00", "12:00", "13:00", "15:00", "15:15"},
             periodos_previstos={{entrada="08:00",saida="12:00"},{entrada="13:00",saida="17:00"}},
             trabalhado="5h00", jornada="8h00", jornada_origem="pontomais",
             desatualizado=true, ultima_sincronizacao="13:00",
@@ -364,7 +371,10 @@ class WidgetTest(unittest.TestCase):
           assert(counts.progress==3)
           assert(texts["06/12 · resumo.domingo"] and texts["05/12 · resumo.sabado"])
           assert(texts["08:00–12:00"] == nil)
-          assert(texts["1. 08:00–12:00"])
+          for _, batida in ipairs({"1. resumo.entrada · 08:00", "2. resumo.saida_batida · 12:00",
+            "3. resumo.entrada · 13:00", "4. resumo.saida_batida · 15:00", "5. resumo.entrada · 15:15"}) do
+            assert(texts[batida], "batida individual ausente: " .. batida)
+          end
           assert(texts["resumo.offline 13:00"])
           assert(texts["resumo.resumo_periodo"] and texts["resumo.evolucao_banco"])
           assert(texts["resumo.lacuna: 1"])

@@ -139,6 +139,8 @@
     "periodos": "Today periods",
     "previsto": "Planned",
     "realizado": "Recorded punches",
+    "entrada": "Clock in",
+    "saida_batida": "Clock out",
     "em_andamento": "in progress",
     "totais": "Official Pontomais totals",
     "estado_totais": "Processing",

@@ -38,8 +38,9 @@ local function horarios(result)
     table.insert(linhas, rotulo("previsto", nil))
   end
   if type(result.batidas) == "table" and #result.batidas > 0 then
-    for i = 1, #result.batidas, 2 do
-      table.insert(linhas, rotulo("realizado", tostring((i + 1) / 2) .. ". " .. result.batidas[i] .. "–" .. (result.batidas[i + 1] or tr("em_andamento"))))
+    for i, horario in ipairs(result.batidas) do
+      local tipo = i % 2 == 1 and "entrada" or "saida_batida"
+      table.insert(linhas, rotulo("realizado", tostring(i) .. ". " .. tr(tipo) .. " · " .. horario))
     end
   else
     table.insert(linhas, rotulo("realizado", i18n.tr("tooltip.nenhuma")))
