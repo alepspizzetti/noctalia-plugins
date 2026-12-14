@@ -1,0 +1,28 @@
+id = "alepspizzetti/mousepulse"
+name = "MousePulse"
+version = "0.1.0"
+plugin_api = 60
+author = "alepspizzetti"
+license = "MIT"
+icon = "mouse"
+description = "Regras de vibração para notificações no MX Master 4."
+tags = ["mouse", "notifications", "haptics"]
+dependencies = ["python3", "python-gobject"]
+
+[[service]]
+id = "monitor"
+entry = "service.luau"
+
+[[widget]]
+id = "mousepulse"
+entry = "widget.luau"
+
+[[panel]]
+id = "regras"
+entry = "panel.luau"
+width = 520
+height = 620
+placement = "floating"
+position = "auto"
+keyboard_focus = "exclusive"
+dismiss_on_outside_click = false

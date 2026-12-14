@@ -10,3 +10,15 @@ deprecated = false
 plugin_api = 60
 tags = ["pontomais", "ponto", "jornada", "work"]
 dependencies = ["python3", "libsecret"]
+
+[[plugin]]
+id = "alepspizzetti/mousepulse"
+name = "MousePulse"
+version = "0.1.0"
+author = "alepspizzetti"
+license = "MIT"
+icon = "mouse"
+description = "Regras de vibração para notificações no MX Master 4."
+plugin_api = 60
+tags = ["mouse", "notifications", "haptics"]
+dependencies = ["python3", "python-gobject"]
