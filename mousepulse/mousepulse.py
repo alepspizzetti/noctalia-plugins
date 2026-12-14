@@ -7,12 +7,15 @@ import os
 import queue
 import select
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
 
 DATA = Path(os.environ.get('XDG_DATA_HOME', Path.home() / '.local/share')) / 'mousepulse'
 CONFIG = DATA / 'rules.json'
+APPS = DATA / 'apps.json'
+MAX_APPS = 200
 DEFAULT = {'rules': []}
 
 
@@ -24,21 +27,38 @@ def load():
         return DEFAULT.copy()
 
 
+def write_json(path, data):
+    DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
+    file = tempfile.NamedTemporaryFile(mode='w', dir=DATA, delete=False)
+    tmp = Path(file.name)
+    try:
+        with file:
+            json.dump(data, file, ensure_ascii=False)
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def save(data):
     validate(data)
-    DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
-    tmp = CONFIG.with_suffix('.tmp')
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, 'w') as f:
-        json.dump(data, f, ensure_ascii=False)
-    os.replace(tmp, CONFIG)
+    write_json(CONFIG, data)
+
+
+def load_apps():
+    try:
+        names = json.loads(APPS.read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        return []
+    if not isinstance(names, list):
+        return []
+    return [name for name in names if isinstance(name, str)][-MAX_APPS:]
 
 
 def validate(data):
     if not isinstance(data, dict) or not isinstance(data.get('rules'), list) or len(data['rules']) > 50:
         raise ValueError('Lista de regras inválida')
     for r in data['rules']:
-        if not isinstance(r, dict) or not str(r.get('app', '')).strip():
+        if not isinstance(r, dict) or not isinstance(r.get('app'), str) or not r['app'].strip():
             raise ValueError('Informe o aplicativo em cada regra')
         if r.get('waveform') not in (2, 3, 4, 5):
             raise ValueError('Padrão de vibração inválido')
@@ -47,7 +67,9 @@ def validate(data):
 
 
 def matching(rule, app, summary, body):
-    return (rule.get('enabled', True) and rule['app'].casefold() in app.casefold()
+    pattern = rule['app'].casefold()
+    app_matches = pattern == app.strip().casefold() if rule.get('app_exact') else pattern in app.casefold()
+    return (rule.get('enabled', True) and app_matches
             and rule.get('text', '').casefold() in (summary + '\n' + body).casefold())
 
 
@@ -95,8 +117,24 @@ def monitor():
     events = queue.Queue(maxsize=20)
     def worker():
         last = 0.0
+        apps = []
+        try:
+            apps = load_apps()
+        except OSError:
+            print('MousePulse: não foi possível ler os aplicativos detectados', file=sys.stderr, flush=True)
+        known_apps = {name.casefold() for name in apps}
         while True:
             app, summary, body = events.get()
+            name = app.strip()
+            if 0 < len(name) <= 256 and name.isprintable() and name.casefold() not in known_apps:
+                updated = (apps + [name])[-MAX_APPS:]
+                try:
+                    write_json(APPS, updated)
+                except OSError:
+                    print('MousePulse: não foi possível salvar os aplicativos detectados', file=sys.stderr, flush=True)
+                else:
+                    apps = updated
+                    known_apps = {name.casefold() for name in apps}
             try:
                 for rule in load()['rules']:
                     if matching(rule, app, summary, body):
@@ -126,7 +164,7 @@ def monitor():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('action', choices=['monitor', 'list', 'save', 'test'])
+    parser.add_argument('action', choices=['monitor', 'list', 'apps', 'save', 'test'])
     parser.add_argument('--json', default='')
     parser.add_argument('--waveform', type=int, default=5)
     parser.add_argument('--repeat', type=int, default=1)
@@ -135,6 +173,7 @@ def main():
     try:
         if args.action == 'monitor': monitor()
         elif args.action == 'list': print(json.dumps(load(), ensure_ascii=False))
+        elif args.action == 'apps': print(json.dumps(sorted(load_apps(), key=str.casefold), ensure_ascii=False))
         elif args.action == 'save':
             data = json.loads(args.json); save(data); print(json.dumps(data, ensure_ascii=False))
         else:

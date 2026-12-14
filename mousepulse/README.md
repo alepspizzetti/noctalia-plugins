@@ -4,7 +4,7 @@ Plugin do Noctalia que faz o Logitech MX Master 4 vibrar quando uma notificaçã
 
 ## O que faz
 
-- Filtra por nome do aplicativo e, opcionalmente, texto do título ou da mensagem.
+- Lista aplicativos identificados nas notificações e permite filtrar por aplicativo e, opcionalmente, por texto do título ou da mensagem.
 - Oferece quatro padrões de vibração, com teste, repetições e intervalo configuráveis.
 - Permite criar, editar, pausar e excluir regras. Nenhuma regra é criada por padrão.
 - Mantém as regras locais e não salva o conteúdo das notificações recebidas.
@@ -45,7 +45,7 @@ Para abrir a configuração:
 noctalia msg panel-open alepspizzetti/mousepulse:regras
 ```
 
-Também é possível adicionar o widget MousePulse à barra e abrir o painel por ele. Crie uma regra com o nome do aplicativo como aparece na notificação, selecione a vibração e use **Testar vibração** antes de salvar.
+Também é possível adicionar o widget MousePulse à barra e abrir o painel por ele. Em **Nova regra**, selecione um aplicativo detectado e use **Testar vibração** antes de salvar. Se o aplicativo ainda não aparecer, receba uma notificação dele e clique em **Atualizar lista**.
 
 ## Desenvolvimento
 

@@ -1,3 +1,4 @@
+import json
 import os
 import select
 import subprocess
@@ -28,7 +29,10 @@ NOTIFICATIONS = '''
 MONITOR = '''
 import mousepulse
 
-mousepulse.save({'rules': [{'app': 'MousePulseTeste', 'waveform': 3}]})
+mousepulse.save({'rules': [
+    {'app': 'MousePulseTeste', 'app_exact': True, 'waveform': 3},
+    {'app': 'Legado', 'waveform': 4},
+]})
 mousepulse.play = lambda *args: print('Vibração solicitada', *args, flush=True)
 mousepulse.monitor()
 '''
@@ -74,23 +78,36 @@ class MonitorTest(unittest.TestCase):
         ) as monitor:
             try:
                 self.assert_monitor_output(monitor, 'MousePulse ativo')
-                for notification in range(1, 3):
-                    with self.subTest(notification=notification):
-                        result = sender.call_sync(
-                            INTERFACE, OBJECT_PATH, INTERFACE, 'Notify',
-                            GLib.Variant('(susssasa{sv}i)', (
-                                'MousePulseTeste', 0, '', 'Teste sintético', '', [], {}, 0,
-                            )),
-                            GLib.VariantType.new('(u)'), Gio.DBusCallFlags.NONE, 3000, None,
-                        )
-                        self.assertEqual(result.unpack(), (1,))
-                        self.assert_monitor_output(monitor, 'Vibração solicitada 3 1 300')
-                        if notification == 1:
-                            # Aguarda o intervalo global do monitor.
-                            time.sleep(1.1)
+                for app in ('MousePulseTeste Extra', 'mousepulseteste extra', ''):
+                    self.send_notification(sender, app)
+                self.assertFalse(select.select([monitor.stdout], [], [], 0.4)[0])
+                self.send_notification(sender, 'MousePulseTeste')
+                self.assert_monitor_output(monitor, 'Vibração solicitada 3 1 300')
+                # Aguarda o intervalo global do monitor.
+                time.sleep(1.1)
+                self.send_notification(sender, 'Aplicativo Legado')
+                self.assert_monitor_output(monitor, 'Vibração solicitada 4 1 300')
+                apps = subprocess.check_output(
+                    [sys.executable, '-B', 'mousepulse.py', 'apps'],
+                    cwd=PLUGIN,
+                    env={**os.environ, 'XDG_DATA_HOME': data_dir},
+                )
+                self.assertEqual(json.loads(apps), [
+                    'Aplicativo Legado', 'MousePulseTeste', 'MousePulseTeste Extra',
+                ])
             finally:
                 monitor.terminate()
                 monitor.wait(timeout=3)
+
+    def send_notification(self, sender, app):
+        result = sender.call_sync(
+            INTERFACE, OBJECT_PATH, INTERFACE, 'Notify',
+            GLib.Variant('(susssasa{sv}i)', (
+                app, 0, '', 'Título sintético', 'Mensagem sintética', [], {}, 0,
+            )),
+            GLib.VariantType.new('(u)'), Gio.DBusCallFlags.NONE, 3000, None,
+        )
+        self.assertEqual(result.unpack(), (1,))
 
     def assert_monitor_output(self, monitor, expected):
         self.assertTrue(select.select([monitor.stdout], [], [], 3)[0], f'Sem saída: {expected}')

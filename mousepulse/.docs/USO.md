@@ -3,16 +3,18 @@
 ## Criar uma regra
 
 1. Abra o painel pelo widget da barra ou execute `noctalia msg panel-open alepspizzetti/mousepulse:regras`.
-2. Clique em **Nova regra** e informe parte do nome do aplicativo recebido na notificação.
+2. Clique em **Nova regra** e selecione um aplicativo detectado. Se ele ainda não aparecer, receba uma notificação dele com o MousePulse habilitado e clique em **Atualizar lista**.
 3. Opcionalmente, informe um texto que deve aparecer no título ou na mensagem.
 4. Escolha o padrão, o número de repetições (1 a 5) e o intervalo (100 a 3000 ms).
 5. Clique em **Testar vibração** e depois em **Salvar**.
 
 As regras são analisadas na ordem em que aparecem; a primeira correspondência ativa prevalece. Desative uma regra no painel para pausá-la. Não há regras por padrão.
 
+Regras novas usam o nome completo enviado na notificação, ignorando maiúsculas e minúsculas. O editor mostra o filtro por trecho das regras antigas como **Filtro anterior**. Selecione um aplicativo da lista para trocar esse filtro por um nome exato.
+
 ## Verificar uma notificação
 
-Para testar uma regra cujo aplicativo contém `MousePulseTeste`, use:
+Para adicionar `MousePulseTeste` à lista ou testar uma regra para esse aplicativo, use:
 
 ```sh
 notify-send -a MousePulseTeste "Teste MousePulse" "Mensagem de teste"

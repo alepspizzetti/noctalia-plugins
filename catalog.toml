@@ -14,7 +14,7 @@ dependencies = ["python3", "libsecret"]
 [[plugin]]
 id = "alepspizzetti/mousepulse"
 name = "MousePulse"
-version = "0.1.0"
+version = "0.1.1"
 author = "alepspizzetti"
 license = "MIT"
 icon = "mouse"

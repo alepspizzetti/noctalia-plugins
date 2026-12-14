@@ -1,6 +1,6 @@
 id = "alepspizzetti/mousepulse"
 name = "MousePulse"
-version = "0.1.0"
+version = "0.1.1"
 plugin_api = 60
 author = "alepspizzetti"
 license = "MIT"
