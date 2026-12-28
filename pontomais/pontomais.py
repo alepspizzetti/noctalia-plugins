@@ -227,6 +227,7 @@ def montar_resultado(estado, batidas, trabalhado, restante, jornada_min, saida, 
         "banco_horas": ("+" if banco_min > 0 else "-" if banco_min < 0 else "") + formatar_duracao(banco_min) if banco_min is not None else None,
         "trabalhado_min": trabalhado,
         "restante_min": restante,
+        "banco_min": banco_min,
     }
 
 
@@ -1103,6 +1104,8 @@ def executar(jornada, ttl, forcar, agora=None, inicio=None, fim=None, dias=7,
     origem = "pontomais" if jornada_api_min is not None else "configurada"
     resultado = calcular(batidas, agora, jornada_min, origem, None if offline else cache.get("banco_min"),
                          offline=offline, periodos=cache.get("periodos"))
+    resultado["agora_min"] = agora.hour * 60 + agora.minute
+    resultado["pausa_restante_min"] = pausa_planejada_restante(cache.get("periodos"), batidas, agora)
     resultado["desatualizado"] = offline
     resultado["ultima_sincronizacao"] = datetime.fromtimestamp(cache["buscado_em"]).strftime("%H:%M")
     resultado["buscado_em"] = cache["buscado_em"]

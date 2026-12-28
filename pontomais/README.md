@@ -85,6 +85,10 @@ E inclua `pontomais` na lista de widgets da barra (`start`, `center` ou `end`).
 - **Tooltip:** situação, restante ou excedente, saída prevista, saldo acumulado do banco e, no máximo, um alerta. Fica compacto mesmo quando há muitos períodos e batidas.
 - **Clique esquerdo:** abre o painel de resumo perto do widget. O botão **Atualizar** nesse painel ignora o cache e consulta o Pontomais na hora.
 - **Clique direito:** abre o painel de credenciais.
+- **Abrir Pontomais:** abre o site oficial no navegador, sem registrar ponto pelo plugin.
+- **Simulador:** com entrada aberta e dados atualizados, estima o saldo do dia para uma saída informada ou a saída para uma meta de minutos extras. A estimativa considera toda a pausa restante prevista, inclusive se a saída informada for anterior à pausa, e não é um valor oficial.
+- **Previsão de compensação:** divide o saldo oficial negativo pela meta de minutos extras por dia e arredonda para cima. O resultado em dias úteis não considera feriados, ausências nem alterações futuras do saldo.
+- **Saúde da integração:** o widget notifica ao detectar erro ou dados offline por pelo menos 30 minutos. O aviso é repetido somente quando a condição muda ou o widget é reiniciado.
 
 A barra recalcula a cada 60 segundos com as batidas em cache. As batidas, a jornada de hoje, os totais e o banco de horas são consultados a cada 5 a 60 minutos, conforme a opção na engrenagem do plugin, ou ao usar **Atualizar**. O histórico de 7 dias é consultado a cada 30 minutos, pois usa um GET para as batidas e até 6 GETs para os dados de cada data anterior. Entre consultas, a estimativa da barra continua mudando minuto a minuto sem rede.
 

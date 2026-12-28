@@ -8,6 +8,9 @@ local periodo = "7"
 local inicioDigitado = ""
 local fimDigitado = ""
 local detalhesAbertos = false
+local metaDiaria = ""
+local horarioSimulado = ""
+local extraSimulado = ""
 local render
 
 local function tr(chave)
@@ -171,6 +174,58 @@ local function insights(result, compacto)
   return card(linhas)
 end
 
+local function previsaoCompensacao(result)
+  local linhas = { titulo("compensacao") }
+  table.insert(linhas, ui.label({ text = tr("compensacao_descricao"), color = "on_surface_variant", maxLines = 3 }))
+  table.insert(linhas, ui.input({ key = "metaDiaria", placeholder = tr("meta_diaria"), onChange = "onMetaDiaria" }))
+  local saldo = result.banco_min
+  local meta = tonumber(metaDiaria)
+  if type(saldo) ~= "number" then
+    table.insert(linhas, ui.label({ text = tr("compensacao_indisponivel"), color = "on_surface_variant" }))
+  elseif saldo >= 0 then
+    table.insert(linhas, ui.label({ text = tr("compensacao_sem_debito"), color = "on_surface_variant" }))
+  elseif meta and meta > 0 and meta == math.floor(meta) then
+    table.insert(linhas, ui.label({ text = tr("compensacao_estimativa") .. " " .. tostring(math.ceil(-saldo / meta)) .. " " .. tr("dias_uteis") }))
+  elseif metaDiaria ~= "" then
+    table.insert(linhas, ui.label({ text = tr("meta_invalida"), color = "error" }))
+  end
+  return card(linhas)
+end
+
+local function simulador(result)
+  local linhas = { titulo("simulador"), ui.label({ text = tr("simulador_descricao"), color = "on_surface_variant", maxLines = 3 }) }
+  table.insert(linhas, ui.input({ key = "horarioSimulado", placeholder = tr("horario_simulado"), onChange = "onHorarioSimulado" }))
+  table.insert(linhas, ui.input({ key = "extraSimulado", placeholder = tr("extra_simulado"), onChange = "onExtraSimulado" }))
+  local batidas = result.batidas or {}
+  if #batidas % 2 == 0 or result.desatualizado or type(result.agora_min) ~= "number" then
+    table.insert(linhas, ui.label({ text = tr("simulador_indisponivel"), color = "on_surface_variant", maxLines = 3 }))
+    return card(linhas)
+  end
+  local agora = result.agora_min
+  local pausa = result.pausa_restante_min or 0
+  local restante = result.restante_min
+  local hora, minuto = horarioSimulado:match("^(%d%d?):(%d%d)$")
+  hora, minuto = tonumber(hora), tonumber(minuto)
+  if hora and minuto and hora < 24 and minuto < 60 and hora * 60 + minuto >= agora then
+    local saldo = hora * 60 + minuto - agora - pausa - restante
+    table.insert(linhas, ui.label({ text = tr("saldo_simulado") .. " " .. (saldo < 0 and "-" or "+") .. duracao(math.abs(saldo)) }))
+  elseif horarioSimulado ~= "" then
+    table.insert(linhas, ui.label({ text = tr("horario_invalido"), color = "error" }))
+  end
+  local extra = tonumber(extraSimulado)
+  if extra and extra >= 0 and extra == math.floor(extra) then
+    local saida = agora + math.max(0, restante + pausa + extra)
+    if saida < 1440 then
+      table.insert(linhas, ui.label({ text = tr("saida_simulada") .. " " .. string.format("%02d:%02d", math.floor(saida / 60), saida % 60) }))
+    else
+      table.insert(linhas, ui.label({ text = tr("saida_outro_dia"), color = "on_surface_variant" }))
+    end
+  elseif extraSimulado ~= "" then
+    table.insert(linhas, ui.label({ text = tr("extra_invalido"), color = "error" }))
+  end
+  return card(linhas)
+end
+
 local function alertas(result)
   local linhas = { titulo("alertas") }
   for _, aviso in ipairs(result.avisos_painel or {}) do
@@ -208,6 +263,9 @@ render = function()
       ui.button({ text = tr("atualizar"), variant = "primary", enabled = not ocupado and (periodo ~= "custom" or (inicioDigitado ~= "" and fimDigitado ~= "")), onClick = "onAtualizar" }),
       ui.button({ text = tr("fechar"), variant = "ghost", onClick = "onFechar" }),
     }),
+    ui.button({ text = tr("abrir_pontomais"), variant = "secondary", onClick = function()
+      noctalia.runAsync({ "xdg-open", "https://app2.pontomais.com.br/" }, function() end)
+    end }),
   })
   local conteudo = {}
   if not resultado then
@@ -249,6 +307,8 @@ render = function()
     local batidas = { titulo("batidas_hoje") }
     for _, item in ipairs(horarios(resultado)) do table.insert(batidas, item) end
     table.insert(conteudo, card(batidas))
+    table.insert(conteudo, simulador(resultado))
+    table.insert(conteudo, previsaoCompensacao(resultado))
     table.insert(conteudo, insights(resultado, compacto))
     table.insert(conteudo, alertas(resultado))
     table.insert(conteudo, ui.button({ text = detalhesAbertos and tr("ocultar_detalhes") or tr("mostrar_detalhes"), variant = "ghost", onClick = "onDetalhes" }))
@@ -268,6 +328,9 @@ render = function()
 end
 
 function onDetalhes() detalhesAbertos = not detalhesAbertos; render() end
+function onMetaDiaria(valor) metaDiaria = valor; render() end
+function onHorarioSimulado(valor) horarioSimulado = valor; render() end
+function onExtraSimulado(valor) extraSimulado = valor; render() end
 
 local function executar(forcar)
   if ocupado then return end

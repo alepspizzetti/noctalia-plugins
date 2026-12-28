@@ -16,6 +16,21 @@ local busySync = false
 local tick
 local ultimaTentativaMs = 0
 local ultimoAviso = noctalia.state.get("atualizar")
+local estadoIntegracao = nil
+
+local function avisarIntegracao(resultado)
+  local estado = nil
+  if resultado.estado == "erro" or resultado.estado == "sem_credenciais" then
+    estado = "falha"
+  elseif resultado.desatualizado and type(resultado.buscado_em) == "number"
+      and noctalia.nowMs() - resultado.buscado_em * 1000 >= 1800000 then
+    estado = "desatualizado"
+  end
+  if estado and estado ~= estadoIntegracao then
+    noctalia.runAsync({ "noctalia", "msg", "notification-show", "Pontomais", i18n.tr("integracao." .. estado) }, function() end)
+  end
+  estadoIntegracao = estado
+end
 
 local function comando(forcar, somenteCache)
   local argv = { "python3", SCRIPT, "--jornada", jornada }
@@ -128,6 +143,7 @@ local function atualizar(forcar, somenteCache, apos)
   local aceito = noctalia.runAsync(comando(forcar, somenteCache), function(resposta)
     if somenteCache then busyLocal = false else busySync = false end
     local resultado = interpretar(resposta)
+    avisarIntegracao(resultado)
     mostrar(resultado)
     if apos then apos(resultado) end
     if not somenteCache then tick() end
