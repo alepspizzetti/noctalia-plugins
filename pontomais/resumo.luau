@@ -7,7 +7,11 @@ local ocupado = false
 local periodo = "7"
 local inicioDigitado = ""
 local fimDigitado = ""
+local erroPeriodo = nil
 local detalhesAbertos = false
+local simulacoesAbertas = false
+local historicoAberto = false
+local historicoPronto = true
 local metaDiaria = ""
 local horarioSimulado = ""
 local extraSimulado = ""
@@ -37,13 +41,16 @@ local function horarios(result)
   if type(result.batidas) == "table" and #result.batidas > 0 then
     for i, horario in ipairs(result.batidas) do
       local tipo = i % 2 == 1 and "entrada" or "saida_batida"
-      table.insert(linhas, rotulo("realizado", tostring(i) .. ". " .. tr(tipo) .. " · " .. horario))
+      table.insert(linhas, tr(tipo) .. " " .. horario)
     end
   else
-    table.insert(linhas, rotulo("realizado", i18n.tr("tooltip.nenhuma")))
+    table.insert(linhas, i18n.tr("tooltip.nenhuma"))
   end
-  table.insert(linhas, ui.separator({}))
-  table.insert(linhas, titulo("periodos"))
+  return { titulo("batidas_hoje"), ui.label({ text = table.concat(linhas, "  ·  "), color = "on_surface" }) }
+end
+
+local function periodosPrevistos(result)
+  local linhas = { titulo("periodos") }
   local previstos = result.periodos_previstos
   if type(previstos) == "table" and #previstos > 0 then
     for i, periodo in ipairs(previstos) do
@@ -108,38 +115,21 @@ local function duracao(minutos)
   return math.floor(minutos / 60) .. "h" .. string.format("%02d", minutos % 60)
 end
 
-local function barras(dia, escala)
-  local linhas = {}
-  for _, serie in ipairs({ { "trabalhado", dia.trabalhado_min, "primary" }, { "previsto", dia.previsto_min, "on_surface_variant" } }) do
-    local valor = serie[2]
-    table.insert(linhas, ui.row({ gap = 8, align = "center" }, {
-      ui.label({ text = tr(serie[1]), width = 85, color = serie[3] }),
-      valor ~= nil and ui.progress({ progress = math.min(valor / escala, 1), fill = serie[3], height = 8, flexGrow = 1 }) or ui.label({ text = tr("sem_dados"), color = "on_surface_variant", flexGrow = 1 }),
-      ui.label({ text = valor ~= nil and duracao(valor) or "—", width = 55, color = "on_surface" }),
-    }))
-  end
-  return linhas
-end
-
 local function historico(result)
-  local linhas = { ui.label({ text = tr("legenda"), color = "on_surface_variant" }) }
+  local linhas = {}
   local dias = result.historico
   if type(dias) ~= "table" then
     table.insert(linhas, ui.label({ text = i18n.tr("tooltip.indisponivel") }))
     return linhas
   end
-  local maximo = 60
-  for _, dia in ipairs(dias) do
-    if type(dia.previsto_min) == "number" and dia.previsto_min > maximo then maximo = dia.previsto_min end
-    if type(dia.trabalhado_min) == "number" and dia.trabalhado_min > maximo then maximo = dia.trabalhado_min end
-  end
-  local escala = math.ceil(maximo / 60) * 60
-  table.insert(linhas, ui.label({ text = tr("escala") .. " 0–" .. duracao(escala), color = "on_surface_variant" }))
   for _, dia in ipairs(dias) do
     local status = (dia.totais or {}).estado
+    local trabalhado = type(dia.trabalhado_min) == "number" and duracao(dia.trabalhado_min) or tr("sem_dados")
+    local previsto = type(dia.previsto_min) == "number" and duracao(dia.previsto_min) or tr("sem_dados")
     local conteudo = {
       ui.label({ text = dataCurta(dia.data) .. (dia.dia_semana == 5 and " · " .. tr("sabado") or dia.dia_semana == 6 and " · " .. tr("domingo") or ""), fontWeight = "medium" }),
-      ui.column({ gap = 3 }, barras(dia, escala)),
+      ui.label({ text = tr("trabalhado") .. ": " .. trabalhado .. "  ·  " .. tr("previsto") .. ": " .. previsto, color = "on_surface" }),
+      ui.label({ text = tr("batidas") .. ": " .. (#(dia.batidas or {}) > 0 and table.concat(dia.batidas, " · ") or i18n.tr("tooltip.nenhuma")), color = "on_surface_variant", maxLines = 3 }),
       ui.label({ text = tr("estado_totais") .. ": " .. i18n.tr("tooltip." .. (status == "oficial" and "disponiveis" or status == "processando" and "processando" or "indisponivel")), color = "on_surface_variant" }),
     }
     table.insert(linhas, ui.column({ gap = 4, paddingV = 6 }, conteudo))
@@ -242,9 +232,6 @@ local function alertas(result)
       end }),
     }))
   end
-  if #(result.alertas or {}) == 0 and #(result.avisos_painel or {}) == 0 then
-    table.insert(linhas, ui.label({ text = tr("sem_alertas"), color = "on_surface_variant" }))
-  end
   for _, alerta in ipairs(result.alertas or {}) do table.insert(linhas, ui.label({ text = i18n.tr("alerta." .. alerta) })) end
   return card(linhas)
 end
@@ -259,13 +246,12 @@ render = function()
   local cabecalho = ui.column({ gap = 8 }, {
     ui.label({ text = tr("titulo"), fontSize = 19, fontWeight = "bold", maxLines = 1 }),
     ui.row({ gap = 8 }, {
-      ui.button({ text = tr("editar_alertas"), variant = "secondary", onClick = function() noctalia.togglePanel(ID_ALERTAS) end }),
       ui.button({ text = tr("atualizar"), variant = "primary", enabled = not ocupado and (periodo ~= "custom" or (inicioDigitado ~= "" and fimDigitado ~= "")), onClick = "onAtualizar" }),
+      ui.button({ text = tr("abrir_pontomais"), variant = "secondary", onClick = function()
+        noctalia.runAsync({ "xdg-open", "https://app2.pontomais.com.br/" }, function() end)
+      end }),
       ui.button({ text = tr("fechar"), variant = "ghost", onClick = "onFechar" }),
     }),
-    ui.button({ text = tr("abrir_pontomais"), variant = "secondary", onClick = function()
-      noctalia.runAsync({ "xdg-open", "https://app2.pontomais.com.br/" }, function() end)
-    end }),
   })
   local conteudo = {}
   if not resultado then
@@ -288,13 +274,14 @@ render = function()
     table.insert(hoje, rotulo("trabalhado_local", resultado.trabalhado))
     table.insert(conteudo, card(hoje))
 
-    local grafico = { titulo("grafico"), ui.row({ gap = 5 }, {
+    local grafico = { ui.row({ gap = 5 }, {
       ui.button({ text = tr("sete_dias"), selected = periodo == "7", enabled = not ocupado, onClick = "onSete" }),
       ui.button({ text = tr("trinta_dias"), selected = periodo == "30", enabled = not ocupado, onClick = "onTrinta" }),
       ui.button({ text = tr("personalizado"), selected = periodo == "custom", enabled = not ocupado, onClick = "onPersonalizado" }),
     }) }
     if periodo == "custom" then
       table.insert(grafico, ui.label({ text = tr("limite_periodo"), color = "on_surface_variant" }))
+      if erroPeriodo then table.insert(grafico, ui.label({ text = erroPeriodo, color = "error" })) end
       local entradas = {
         ui.input({ key = "inicio", placeholder = tr("inicio"), onChange = "onInicio", flexGrow = 1 }),
         ui.input({ key = "fim", placeholder = tr("fim"), onChange = "onFim", flexGrow = 1 }),
@@ -303,23 +290,30 @@ render = function()
       table.insert(grafico, compacto and ui.column({ gap = 6 }, entradas) or ui.row({ gap = 6 }, entradas))
     end
     if resultado.historico_desatualizado then table.insert(grafico, ui.label({ text = tr("historico_desatualizado"), color = "primary" })) end
-    for _, item in ipairs(historico(resultado)) do table.insert(grafico, item) end
-    local batidas = { titulo("batidas_hoje") }
-    for _, item in ipairs(horarios(resultado)) do table.insert(batidas, item) end
-    table.insert(conteudo, card(batidas))
-    table.insert(conteudo, simulador(resultado))
-    table.insert(conteudo, previsaoCompensacao(resultado))
-    table.insert(conteudo, insights(resultado, compacto))
-    table.insert(conteudo, alertas(resultado))
+    if historicoPronto then
+      for _, item in ipairs(historico(resultado)) do table.insert(grafico, item) end
+    end
+    table.insert(conteudo, card(horarios(resultado)))
+    if #(resultado.alertas or {}) > 0 or #(resultado.avisos_painel or {}) > 0 then
+      table.insert(conteudo, alertas(resultado))
+    end
+    table.insert(conteudo, ui.button({ text = simulacoesAbertas and tr("ocultar_simulacoes") or tr("mostrar_simulacoes"), variant = "ghost", onClick = "onSimulacoes" }))
+    if simulacoesAbertas then
+      table.insert(conteudo, simulador(resultado))
+      table.insert(conteudo, previsaoCompensacao(resultado))
+    end
+    table.insert(conteudo, ui.button({ text = historicoAberto and tr("ocultar_historico") or tr("mostrar_historico"), variant = "ghost", onClick = "onHistorico" }))
+    if historicoAberto then table.insert(conteudo, card(grafico)) end
     table.insert(conteudo, ui.button({ text = detalhesAbertos and tr("ocultar_detalhes") or tr("mostrar_detalhes"), variant = "ghost", onClick = "onDetalhes" }))
     if detalhesAbertos then
       local detalhes = { titulo("detalhes") , rotulo("jornada", resultado.jornada), rotulo("origem", i18n.tr("jornada_origem." .. resultado.jornada_origem)) }
-      for _, grupo in ipairs({ totais(resultado), resumoPeriodo(resultado), evolucaoBanco(resultado) }) do
+      for _, grupo in ipairs({ periodosPrevistos(resultado), totais(resultado), resumoPeriodo(resultado), evolucaoBanco(resultado) }) do
         for _, item in ipairs(grupo) do table.insert(detalhes, item) end
       end
       table.insert(conteudo, card(detalhes))
+      table.insert(conteudo, insights(resultado, compacto))
+      table.insert(conteudo, ui.button({ text = tr("editar_alertas"), variant = "secondary", onClick = function() noctalia.togglePanel(ID_ALERTAS) end }))
     end
-    table.insert(conteudo, card(grafico))
   end
   panel.render(ui.column({ gap = 12, padding = 16, flexGrow = 1 }, {
     cabecalho,
@@ -328,6 +322,8 @@ render = function()
 end
 
 function onDetalhes() detalhesAbertos = not detalhesAbertos; render() end
+function onSimulacoes() simulacoesAbertas = not simulacoesAbertas; render() end
+function onHistorico() historicoAberto = not historicoAberto; render() end
 function onMetaDiaria(valor) metaDiaria = valor; render() end
 function onHorarioSimulado(valor) horarioSimulado = valor; render() end
 function onExtraSimulado(valor) extraSimulado = valor; render() end
@@ -347,7 +343,14 @@ local function executar(forcar)
   local aceito = noctalia.runAsync(argv, function(resposta)
     ocupado = false
     local recebido = noctalia.json.decode(resposta.stdout or "")
-    resultado = type(recebido) == "table" and recebido.estado and recebido or { estado = "erro", erro = i18n.tr("erro.execucao") }
+    local novo = type(recebido) == "table" and recebido.estado and recebido or { estado = "erro", erro = i18n.tr("erro.execucao") }
+    if periodo == "custom" and (novo.estado == "erro" or novo.estado == "sem_credenciais") then
+      erroPeriodo = novo.erro or i18n.tr("erro.execucao")
+      render()
+      return
+    end
+    resultado = novo
+    historicoPronto = resultado.estado ~= "erro" and resultado.estado ~= "sem_credenciais"
     if resultado.estado ~= "erro" then noctalia.state.set("resultado_painel", resultado) end
     render()
   end, 60000)
@@ -364,6 +367,10 @@ end)
 
 function onOpen(_context)
   periodo = "7"
+  detalhesAbertos = false
+  simulacoesAbertas = false
+  historicoAberto = false
+  historicoPronto = true
   resultado = noctalia.state.get("resultado")
   render()
   if not resultado then executar(false) end
@@ -372,27 +379,32 @@ end
 function onAtualizar() executar(true) end
 function onSete()
   periodo = "7"
-  resultado = nil
+  erroPeriodo = nil
+  historicoPronto = false
   executar(false)
 end
 function onTrinta()
   periodo = "30"
-  resultado = nil
+  erroPeriodo = nil
+  historicoPronto = false
   executar(false)
 end
 function onPersonalizado()
   periodo = "custom"
-  resultado = nil
+  erroPeriodo = nil
+  historicoPronto = false
   render()
 end
 function onInicio(valor) inicioDigitado = valor end
 function onFim(valor) fimDigitado = valor end
 function onAplicar()
   if inicioDigitado == "" or fimDigitado == "" then
-    resultado = { estado = "erro", erro = tr("datas_obrigatorias") }
+    erroPeriodo = tr("datas_obrigatorias")
     render()
     return
   end
+  erroPeriodo = nil
+  historicoPronto = false
   executar(false)
 end
 function onFechar() panel.close() end
